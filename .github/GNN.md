@@ -5,8 +5,8 @@ The conformance step runs in the `gate` job in
 `gate (lint, types, docs, gnn, tests)`). The step is named
 `Pinned GNN conformance` and executes `./run.sh gnn`. It reads the canonical pin
 file `.github/gnn-pin.json` (schema `gnn-importer-pin/v1`), which pins
-`ActiveInferenceInstitute/Generalized_Notation_Notation` at tag `v5.1.0`,
-revision `75c834bd8519dc7b5adc4d24f16bf393cfd1ecdf`.
+`ActiveInferenceInstitute/Generalized_Notation_Notation` at tag `v5.2.0`,
+revision `4a7cccce6d4d7cb483f00323ec5cdd79300f3464`.
 
 The job installs that pinned parser and parses and type-checks the repository's
 three GNN sketches, `gnn/h1_fep_universality.md`,
