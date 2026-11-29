@@ -25,7 +25,7 @@ pinned below; no journal corpus or publication data is fabricated for this check
 ```text
 record-identity.schema.json  84f6c4df6efc3f15f0d8a9a05c8aabd0cbdc08b0f4feac5fcc8ae860a81e306b
 identity.py  847328ff163fa90c869495164869caf4e83313748e8a444dbab8d4e459b11074
-gnn-pin.json  4fcabb862da849a137fccad44203d9fe04d202225f39906f2a6bf0fd3bdb4052
+gnn-pin.json  b7b8f962787eb2818f0ae86c8e46fc67e58374cd4b7655454c287cec2e7dbe70
 ```
 
 `./run.sh docs` invokes these checks from the member root:
