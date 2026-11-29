@@ -93,13 +93,13 @@ moves belief toward the other reading.
 ## Verification
 
 Parsed and type-checked with the real GNN pipeline (steps 3 and 5, no simulator
-needed) at GNN revision `v5.2.0` (`4a7cccce6d4d7cb483f00323ec5cdd79300f3464`),
-on 2026-11-24. The revision is exported into a scratch directory first, because a
-live checkout can sit ahead of the pin:
+needed) at GNN revision `v5.2.1` (`c0becd6aa1bf55e5b865c2fb96ae121232f2c6ca`),
+on 2026-11-29. Export the pinned revision into a scratch directory to run
+the check with its exact source:
 
 ```bash
 # export exactly the pinned revision
-git -C <gnn-checkout> archive 4a7cccce6d4d7cb483f00323ec5cdd79300f3464 | tar -x -C /tmp/gnn-pin
+git -C <gnn-checkout> archive c0becd6aa1bf55e5b865c2fb96ae121232f2c6ca | tar -x -C /tmp/gnn-pin
 # run steps 3 and 5 from that export, with the export's own sources first on the path
 cd /tmp/gnn-pin
 PYTHONPATH=/tmp/gnn-pin/src <gnn-python> src/gnn/main.py --only-steps 3,5 \
@@ -107,14 +107,13 @@ PYTHONPATH=/tmp/gnn-pin/src <gnn-python> src/gnn/main.py --only-steps 3,5 \
   --output-dir /tmp/gnn-metaanalysis-verify
 ```
 
-`<gnn-python>` is any interpreter that has a GNN checkout's dependencies
-installed (the checkout's own `.venv/bin/python` was used); the export's sources
-win over any installed copy because `PYTHONPATH` takes precedence.
+Use a Python environment with the pinned GNN release's dependencies installed.
+`PYTHONPATH` selects the source from the export.
 
 Observed: step 3 `SUCCESS`, 3 of 3 files parsed, 0 failures, 66 serialized
 formats; step 5 `SUCCESS`, 3 of 3 files valid, 0 errors, 0 warnings; overall
-`SUCCESS` in 0.5s. The three models are authored in this directory, not extracted
-from GNN, so their digests are unchanged by the pin move. Recorded model digests:
+`SUCCESS`. The three models are authored in this directory, and their digests
+remain unchanged after the pin update. Recorded model digests:
 
 | File | SHA-256 |
 | --- | --- |
