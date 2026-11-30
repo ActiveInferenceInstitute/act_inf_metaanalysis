@@ -31,8 +31,8 @@ stage:
 - Every parameter in every file is an **example value**. Uniform priors and
   round likelihoods were chosen on purpose so that no number can be mistaken for
   an estimate from the corpus.
-- No data rule, claim rule, or terminology in `doc/hypotheses.md` changes
-  because of these files.
+- Use the [hypothesis reference](../docs/reference/hypotheses.md) for the
+  study's data rules, claim rules, and terminology.
 
 Each file repeats this boundary in its own `ModelAnnotation` and `Footer`
 sections, so the disclaimer travels with the model wherever it is copied.

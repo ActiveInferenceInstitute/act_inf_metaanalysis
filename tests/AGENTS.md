@@ -4,7 +4,7 @@
 
 ## Overview
 
-This directory houses the comprehensive test suite for the Active Inference Meta-Analysis project. The suite enforces the **Zero-Mock Testing Philosophy**, relying on actual data transformations, HTTP test servers, and localized fixture generation rather than object mocking. The current verified gate is maintained in `doc/testing.md` rather than duplicated here.
+This directory houses the comprehensive test suite for the Active Inference Meta-Analysis project. The suite enforces the **Zero-Mock Testing Philosophy**, relying on actual data transformations, HTTP test servers, and localized fixture generation rather than object mocking. See the [testing guide](../docs/reference/testing.md) for the gate.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ This directory houses the comprehensive test suite for the Active Inference Meta
 
 ## Coverage Goals
 
-- Current coverage strictly maintains ≥90% instruction line execution; the latest measured result is recorded in `doc/testing.md`.
+- Current coverage strictly maintains ≥90% instruction line execution; see the [recorded results](../docs/_generated/gate_arms.md).
 - All new features implemented in `src/` MUST be accompanied by equivalent tests in the corresponding `tests/` subdirectory.
 
 ## Sub-Modules

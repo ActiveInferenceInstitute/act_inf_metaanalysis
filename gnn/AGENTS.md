@@ -41,7 +41,8 @@ standard.
    the identifiers; do not change them or the set.
 4. **Keep identifiers in sync with the source of truth.** When citing a
    hypothesis, use all three of its forms as they appear in
-   `src/knowledge_graph/hypothesis.py` and `doc/hypotheses.md`: the config key
+   `src/knowledge_graph/hypothesis.py` and the
+   [hypothesis reference](../docs/reference/hypotheses.md): the config key
    (`H1`), the code identifier (`FEP_UNIVERSALITY`), and the RDF URI under
    `http://activeinference.institute/ontology/`. If the source changes, update
    the sketches and this file in the same change.
@@ -91,9 +92,9 @@ this way on 2026-11-01.
 ## See also
 
 - [README.md](README.md) — claim boundary and worked examples.
-- [../doc/hypotheses.md](../docs/reference/hypotheses.md) — hypothesis definitions and the
+- [Hypothesis reference](../docs/reference/hypotheses.md) — hypothesis definitions and the
   scoring formula these sketches do not participate in.
 - [../src/knowledge_graph/hypothesis.py](../src/knowledge_graph/hypothesis.py) —
   the authoritative hypothesis identifiers.
-- [../doc/AGENTS.md](../docs/reference/AGENTS.md) — documentation hub rules that also apply
+- [Reference guide conventions](../docs/reference/AGENTS.md) — rules that also apply
   to this directory.

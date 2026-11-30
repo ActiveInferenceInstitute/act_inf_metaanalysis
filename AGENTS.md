@@ -101,7 +101,7 @@ projects_archive/act_inf_metaanalysis/
 │   │   ├── field_overview.py, citation_plots.py, temporal_plots.py,
 │   │   ├── hypothesis_charts.py, advanced_plots.py (re-export shim)
 │   │   └── advanced/           # labels, word_cloud, embeddings, topics
-│   └── docs/manuscript/             # Manuscript variable computation
+│   └── manuscript/            # Manuscript variable computation
 │       └── variables.py        # compute_variables / inject_variables
 ├── tests/                      # Pytest suite (see `pyproject.toml` coverage gate)
 │   ├── conftest.py             # Path setup, MPLBACKEND=Agg, shared fixtures
@@ -135,26 +135,26 @@ projects_archive/act_inf_metaanalysis/
 │   ├── gate.py                     # canonical gate arm commands (./run.sh)
 │   ├── check_docs.py               # relative-link + documentation-index check
 │   └── gnn_conformance.py          # cached pinned GNN parser environment
-├── docs/manuscript/                 # 20 sections + references
-│   ├── config.yaml             # Single source of truth (paper, hypotheses, pipeline)
-│   ├── config.yaml.example     # Stripped template for new checkouts
-│   ├── preamble.md
-│   ├── 00_abstract.md … 07_appendix_accessibility.md, 98_symbols_glossary.md,
-│   ├── 99_references.md
-│   └── references.bib
 ├── data/validation/            # Rule-based reference-annotator agreement schema
 │   └── annotation_schema.md
 ├── docs/                       # Documentation hub
 │   ├── README.md               # Hub: onboarding, gates, pin facts
 │   ├── documentation-index.md  # Flat index of long-lived documents
 │   ├── AGENTS.md               # Hub conventions
-│   └── _generated/gate_arms.md # measured arm wall times (./run.sh bench)
-├── doc/                        # Long-form guides (paths preserved)
-│   ├── AGENTS.md               # Guide-writing conventions
-│   ├── architecture.md, api_reference.md, data_formats.md, citation_metadata.md,
-│   ├── hypotheses.md, scripts.md, testing.md, visualization_guide.md,
-│   ├── ai_meta_analysis_playbook.md, CODE_QUALITY_AUDIT.md
-│   └── tooling_inventory.yaml  # Publication-facing tooling source registry
+│   ├── _generated/gate_arms.md  # Measured arm wall times (./run.sh bench)
+│   ├── manuscript/             # Manuscript sections and references
+│   │   ├── config.yaml          # Paper, hypotheses, and pipeline settings
+│   │   ├── config.yaml.example  # Stripped template for new checkouts
+│   │   ├── preamble.md
+│   │   ├── 00_abstract.md … 07_appendix_accessibility.md, 98_symbols_glossary.md,
+│   │   ├── 99_references.md
+│   │   └── references.bib
+│   └── reference/              # Long-form guides and tooling inventory
+│       ├── AGENTS.md           # Guide-writing conventions
+│       ├── architecture.md, api_reference.md, data_formats.md, citation_metadata.md,
+│       ├── hypotheses.md, scripts.md, testing.md, visualization_guide.md,
+│       ├── ai_meta_analysis_playbook.md, CODE_QUALITY_AUDIT.md
+│       └── tooling_inventory.yaml  # Publication-facing tooling source registry
 ├── gnn/                        # Illustrative GNN structural sketches for H1, H4, H8
 │   ├── README.md               # Claim boundary, worked examples, verification receipts
 │   ├── AGENTS.md               # Constraints for editing the sketches
@@ -219,7 +219,7 @@ verification if the head changes.
 
 - [README.md](README.md) --- Project overview, quick start, and changelog pointer
 - [TODO.md](TODO.md) --- Authoritative forward backlog (Minor / Medium / Major)
-- [doc/](docs/reference/) --- Architecture, API reference, and hypothesis documentation
+- [Reference guides](docs/reference/) — Architecture, API reference, and hypothesis documentation
 - [docs/documentation-index.md](docs/documentation-index.md) --- Flat index of long-lived documents
 - [docs/_generated/gate_arms.md](docs/_generated/gate_arms.md) --- Measured gate-arm wall times
 - [.github/GNN.md](.github/GNN.md) --- Pinned GNN conformance pointer
