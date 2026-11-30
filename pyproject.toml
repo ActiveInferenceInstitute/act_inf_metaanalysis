@@ -96,7 +96,7 @@ warn_unused_ignores = false
 
 [project.urls]
 Homepage = "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis"
-Documentation = "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/tree/main/doc"
+Documentation = "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/tree/main/docs"
 
 [tool.uv]
 # Inherits workspace settings from root pyproject.toml

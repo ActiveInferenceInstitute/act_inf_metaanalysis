@@ -11,8 +11,8 @@ never include private credentials, internal paths, or personal tooling names.
 - [`AGENTS.md`](AGENTS.md) — project overview, architecture, and invariant rules.
 - [`docs/README.md`](docs/README.md) — documentation hub index and onboarding order.
 - [`docs/documentation-index.md`](docs/documentation-index.md) — flat index of every long-lived document.
-- [`doc/architecture.md`](docs/reference/architecture.md) — pipeline design and module map.
-- [`doc/scripts.md`](docs/reference/scripts.md) — per-script CLI reference.
+- [`docs/reference/architecture.md`](docs/reference/architecture.md) — pipeline design and module map.
+- [`docs/reference/scripts.md`](docs/reference/scripts.md) — per-script CLI reference.
 - [`TODO.md`](TODO.md) — authoritative forward backlog (Minor / Medium / Major)
   with acceptance gates; check it before starting work.
 
@@ -30,10 +30,10 @@ never include private credentials, internal paths, or personal tooling names.
    `src/manuscript/variables.py` (which must match `STANDARD_HYPOTHESES`).
 5. **Write tests without mocks.** The suite enforces a zero-mock policy: use
    `pytest-httpserver` for HTTP paths, real `Assertion` objects and real
-   computations everywhere else. See `doc/testing.md`.
+   computations everywhere else. See the [testing guide](docs/reference/testing.md).
 6. **Keep the documentation dual.** Every module you add needs its `README.md`
    (human-readable) and `AGENTS.md` (agent-facing) entries updated, plus the
-   relevant `doc/` page.
+   relevant [reference guide](docs/reference/).
 
 ## Development setup
 
