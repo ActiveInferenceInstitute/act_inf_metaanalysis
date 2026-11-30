@@ -1,7 +1,7 @@
 # Documentation index
 
 Flat index of this repository's long-lived documents. The hub page is
-[`README.md`](README.md); the long-form guides live in [`../doc/`](reference/).
+[`README.md`](README.md) and the long-form guides are under [`docs/reference/`](reference/).
 
 ## Repository entry points
 

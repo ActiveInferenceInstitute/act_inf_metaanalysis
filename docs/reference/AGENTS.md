@@ -1,17 +1,14 @@
-# Long-form guides (`doc/`)
+# Long-form reference guides
 
-Conventions for the long-form technical guides under `projects_archive/act_inf_metaanalysis/doc/`.
-The documentation hub is [`../docs/README.md`](../README.md) and the flat
-index is [`../docs/documentation-index.md`](../documentation-index.md).
+These conventions apply to the technical guides in `docs/reference/`.
+Find the guides from the [documentation hub](../README.md) or the
+[flat documentation index](../documentation-index.md).
 
 ## Overview
 
-`doc/` holds the comprehensive, long-form technical guides for the Active
-Inference Meta-Analysis project. It supplements the strictly localized
-`AGENTS.md` and `README.md` pair pattern found inside every subdirectory of
-`src/` and `tests/` with generalized framework overviews for researchers and
-developers. Paths remain under `doc/` because committed pipeline manifests hash
-`doc/tooling_inventory.yaml`.
+These guides cover the Active Inference Meta-Analysis pipeline for
+researchers and developers. The `AGENTS.md` and `README.md` in `src/` and
+`tests/` document individual components and test suites.
 
 ## File Specifications
 
@@ -21,7 +18,7 @@ developers. Paths remain under `doc/` because committed pipeline manifests hash
 - `citation_metadata.md`: `CITATION.cff`/DOI, per-paper citation fields, canonical-ID priority, and the citation-network artifacts.
 - `hypotheses.md`: Domain theory constraints mapping the 8 core hypotheses to active inference literature.
 - `scripts.md`: Detailed configuration and CLI flag mapping, including the render stage (`15_render_publication.py`).
-- `testing.md`: Explains the strict zero-mock execution environment, the `slow`-marker fast/full split, and the coverage gate; measured counts live in `../docs/_generated/gate_arms.md`.
+- `testing.md`: Explains the strict zero-mock execution environment, the `slow`-marker fast/full split, and the coverage gate; see the [measured gate results](../_generated/gate_arms.md).
 - `visualization_guide.md`: Parameters for the 16 publication-ready generators.
 - `ai_meta_analysis_playbook.md`: Reproducible stage-by-stage operating procedure with recovery rules.
 - `CODE_QUALITY_AUDIT.md`: Thermo-nuclear maintainability audit (2026-05-24) with 2026-07-31 addendum.

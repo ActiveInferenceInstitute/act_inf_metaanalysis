@@ -10,18 +10,20 @@
 
 Project-level documentation for the `act_inf_metaanalysis` pipeline.
 
-`docs/` is this repository's documentation hub: this page plus the flat
-[`documentation-index.md`](documentation-index.md). The long-form guides stay in
-[`../doc/`](reference/) because committed pipeline manifests hash
-`doc/tooling_inventory.yaml`; [`../doc/AGENTS.md`](reference/AGENTS.md) records the
-conventions for that directory.
+Use the [documentation index](documentation-index.md) to browse the
+[reference guides](reference/). The current
+[tooling source registry](reference/tooling_inventory.yaml) lives alongside
+those guides. Historical pipeline receipts record its original
+`doc/tooling_inventory.yaml` path.
 
 The complete generated `output/` tree is versioned in the public repository for
 reproducibility. It contains the current data, 16 figures, hydrated manuscript,
 HTML/PDF renders, reports, validation records, release package, and dated
 snapshots. Local environments and caches remain excluded by `.gitignore`.
 
-> See [../doc/AGENTS.md](reference/AGENTS.md) for long-form guide conventions, [../AGENTS.md](../AGENTS.md) for project-wide contributor properties, and the [project README](../README.md) for setup and overview.
+> See the [reference guide conventions](reference/AGENTS.md),
+> [project-wide contributor conventions](../AGENTS.md), and
+> [project setup and overview](../README.md).
 
 ## Gates
 

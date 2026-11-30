@@ -300,7 +300,7 @@ Scripts 06–09 provide full-text QA, deterministic validation, cross-artifact
 validation, and the initial manifest. Steps 11–13 prepare review queues,
 snapshots, and tooling-source evidence before Stage 10 runs the release preflight
 and refreshes the final manifest. Stage 14 verifies the staged release package.
-See [`doc/scripts.md`](docs/reference/scripts.md) for each script's full flag reference.
+See the [script reference](docs/reference/scripts.md) for each script's full flag list.
 
 ---
 
@@ -320,9 +320,10 @@ projects_archive/act_inf_metaanalysis/
 ├── src/                        # Core library (literature, analysis, knowledge_graph, visualization)
 ├── tests/                      # Pytest suite; 90% coverage gate in pyproject.toml
 ├── scripts/                    # Numbered orchestrators (01–04, 06–14) plus canonical hydration
-├── docs/manuscript/                 # Markdown sections, config.yaml, references.bib
-├── gnn/                        # Illustrative GNN structural sketches for H1, H4, H8 (docs only)
-└── doc/                        # Architecture, API, data formats, scripts
+├── docs/                       # Documentation hub
+│   ├── manuscript/             # Markdown sections, config.yaml, references.bib
+│   └── reference/              # Architecture, API, data formats, scripts
+└── gnn/                        # Illustrative GNN structural sketches for H1, H4, H8 (docs only)
 ```
 
 ---
