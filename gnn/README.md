@@ -93,13 +93,13 @@ moves belief toward the other reading.
 ## Verification
 
 Parsed and type-checked with the real GNN pipeline (steps 3 and 5, no simulator
-needed) at GNN revision `v5.3.0` (`8db7dab691a9707854f7aa9622b3e2c269383332`),
-on 2026-11-29. Export the pinned revision into a scratch directory to run
+needed) at GNN revision `v5.4.0` (`e2bba8ae2bb5c656558a59cfa5927229f3f4e436`),
+on 2026-11-30. Export the pinned revision into a scratch directory to run
 the check with its exact source:
 
 ```bash
 # export exactly the pinned revision
-git -C <gnn-checkout> archive 8db7dab691a9707854f7aa9622b3e2c269383332 | tar -x -C /tmp/gnn-pin
+git -C <gnn-checkout> archive e2bba8ae2bb5c656558a59cfa5927229f3f4e436 | tar -x -C /tmp/gnn-pin
 # run steps 3 and 5 from that export, with the export's own sources first on the path
 cd /tmp/gnn-pin
 PYTHONPATH=/tmp/gnn-pin/src <gnn-python> src/gnn/main.py --only-steps 3,5 \
