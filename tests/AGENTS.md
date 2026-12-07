@@ -1,6 +1,6 @@
 # Test Suite Architecture
 
-**Archived test module** in the `projects_archive/act_inf_metaanalysis/tests/` directory.
+**Test module** in the `tests/` directory.
 
 ## Overview
 

@@ -1,6 +1,8 @@
 # Active Inference Meta-Analysis
 
-> **Archive status:** This tree lives under `projects_archive/act_inf_metaanalysis/` in the template monorepo. It is preserved for inspection and standalone runs; it is not executed by `./run.sh` unless promoted to `projects/`.
+> **Repository status:** This standalone repository is the canonical home of the project. A copy is
+> also mirrored under `projects_archive/act_inf_metaanalysis/` in the template monorepo, where it is
+> kept for inspection and is not run by that monorepo's `./run.sh` (see [Archive layout](#archive-layout)).
 
 **Repository:** [github.com/ActiveInferenceInstitute/act_inf_metaanalysis](https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis)
 
@@ -103,7 +105,7 @@ graph TD
 
 ## 🚀 Quick Start
 
-Use `uv` for dependencies. In the **template monorepo**, this project lives at `projects_archive/act_inf_metaanalysis/` and is **not** discovered by `./run.sh` (archive-only).
+Use `uv` for dependencies. Run every command from the root of this repository.
 
 ### Running the gates
 
@@ -134,9 +136,12 @@ uv run pytest tests/knowledge_graph/test_hypothesis.py -v
 
 ### Required local PR check
 
-The `main` ruleset requires `gate (local, lint, types, docs, gnn, tests)` on the exact
-pull request head. Run the gate locally and publish a commit status from
-GitVault. GitHub Actions is optional.
+The `main` ruleset currently requires no status check (it only blocks deletion and
+force-push of `main`, as of 2026-12-06), and hosted GitHub Actions runs are not
+executing for this organization. Run `./run.sh lint types docs gnn test-full` on
+the pull request head before merging. Maintainers who publish the
+`gate (local, lint, types, docs, gnn, tests)` commit status from the Institute's
+internal GitVault tooling use the optional procedure below.
 
 Set `PR_NUMBER` to the pull request number. From a standalone clone with
 `origin` pointing to this repository, set `PR_CHECKOUT` to an absolute path
@@ -315,7 +320,7 @@ A nested `.git/` directory may be present from standalone repository history; th
 ## 🏗️ Directory Structure
 
 ```text
-projects_archive/act_inf_metaanalysis/
+act_inf_metaanalysis/
 ├── act_inf_metaanalysis_v2.0.6_2026-07-26.pdf  # date-stamped publication artifact
 ├── src/                        # Core library (literature, analysis, knowledge_graph, visualization)
 ├── tests/                      # Pytest suite; 90% coverage gate in pyproject.toml

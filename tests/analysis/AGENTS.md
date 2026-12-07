@@ -1,6 +1,6 @@
 # Analysis Tests Architecture
 
-**Archived test module** in the `projects_archive/act_inf_metaanalysis/tests/analysis/` directory.
+**Test module** in the `tests/analysis/` directory.
 
 ## Overview
 

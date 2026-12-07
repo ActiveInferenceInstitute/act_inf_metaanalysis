@@ -1,6 +1,6 @@
 # Manuscript Template Engine — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/manuscript/`.
+**Module** at `src/manuscript/`.
 
 ## Overview
 

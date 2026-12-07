@@ -708,6 +708,9 @@ committed; entries are marked ✓ with the commit reference. Full narrative in
   monorepo context (it is the project's declared home in the template), but all
   monorepo-relative *links* were converted to standalone-resolving targets so
   the public clone has no dead anchors.
+  (2026-12-06) The root `README.md`/`AGENTS.md` and module `AGENTS.md` headers now
+  lead with the standalone repository and mention the `projects_archive/` mirror
+  second; the README no longer claims a required status check the ruleset lacks.
 
 ## Order of work
 

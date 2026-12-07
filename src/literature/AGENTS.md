@@ -1,6 +1,6 @@
 # Literature Retrieval Module — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/literature/`.
+**Module** at `src/literature/`.
 
 ## Overview
 

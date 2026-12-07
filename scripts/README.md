@@ -5,8 +5,8 @@ Project-specific orchestrator scripts for the Active Inference literature meta-a
 ## Quick Start
 
 ```bash
-# From the project root (projects_archive/act_inf_metaanalysis/ in the monorepo, or the repository root in a standalone clone)
-cd /path/to/template/projects_archive/act_inf_metaanalysis
+# From the repository root
+cd /path/to/act_inf_metaanalysis
 
 # 1. Retrieve literature corpus (default: merge into existing corpus.jsonl; use --no-resume to ignore it)
 uv run python scripts/01_literature_search.py

@@ -1,6 +1,6 @@
 # Literature Retrieval Tests Architecture
 
-**Archived test module** in the `projects_archive/act_inf_metaanalysis/tests/literature/` directory.
+**Test module** in the `tests/literature/` directory.
 
 ## Overview
 

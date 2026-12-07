@@ -1,6 +1,6 @@
 # Visualization Tests Architecture
 
-**Archived test module** in the `projects_archive/act_inf_metaanalysis/tests/visualization/` directory.
+**Test module** in the `tests/visualization/` directory.
 
 ## Overview
 

@@ -1,6 +1,6 @@
 # Source Code — Agent Directives
 
-**Archived module root** at `projects_archive/act_inf_metaanalysis/src/`.
+**Module root** at `src/`.
 
 ## Core Rules (Apply to All Subpackages)
 
