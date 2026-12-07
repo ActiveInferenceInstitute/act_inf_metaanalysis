@@ -52,7 +52,8 @@ uv sync --extra dev
 ```
 
 `.github/workflows/ci.yml` calls those same arms; hosted GitHub Actions is
-billing-locked for this organization, so the local runs are the gate. The
+currently unavailable for the organization, so the local gate
+(`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full`) is the evidence for a merge. The
 commands themselves live only in `scripts/gate.py`. Measured wall times are in
 [`docs/_generated/gate_arms.md`](docs/_generated/gate_arms.md), refreshed by
 `./run.sh bench`.
