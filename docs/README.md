@@ -29,8 +29,8 @@ snapshots. Local environments and caches remain excluded by `.gitignore`.
 
 `./run.sh` (repository root) is the only gate entry point. Each arm runs the
 command defined once in `scripts/gate.py`, and `.github/workflows/ci.yml`
-invokes the same arms. Hosted GitHub Actions is billing-locked for this
-organization, so local runs are the gate.
+invokes the same arms. Hosted GitHub Actions is currently unavailable for the
+organization, so the local gate (`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full`) is the evidence.
 
 | Arm | What it runs |
 | --- | --- |

@@ -137,9 +137,9 @@ uv run pytest tests/knowledge_graph/test_hypothesis.py -v
 ### Required local PR check
 
 The `main` ruleset currently requires no status check (it only blocks deletion and
-force-push of `main`, as of 2026-12-06), and hosted GitHub Actions runs are not
-executing for this organization. Run `./run.sh lint types docs gnn test-full` on
-the pull request head before merging. Maintainers who publish the
+force-push of `main`, as of 2026-12-06), and hosted GitHub Actions is currently
+unavailable for the organization. The local gate is the evidence: run
+`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full` on the pull request head before merging. Maintainers who publish the
 `gate (local, lint, types, docs, gnn, tests)` commit status from the Institute's
 internal GitVault tooling use the optional procedure below.
 

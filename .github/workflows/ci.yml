@@ -1,3 +1,6 @@
+# Hosted GitHub Actions is currently unavailable for the ActiveInferenceInstitute
+# organization. Until it returns, the local gate is the merge evidence:
+#   ./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full
 name: CI
 
 on:

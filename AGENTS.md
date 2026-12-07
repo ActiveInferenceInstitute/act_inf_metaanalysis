@@ -202,8 +202,9 @@ uv sync --extra dev
 
 ## Required local PR check
 
-The `main` ruleset currently requires no status check, and hosted Actions runs are
-not executing for this organization, so run the arms below locally before merging.
+The `main` ruleset currently requires no status check, and hosted GitHub Actions is
+currently unavailable for the organization, so the local gate is the evidence: run
+`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full` on the PR head before merging.
 Maintainers may publish the `gate (local, lint, types, docs, gnn, tests)` status.
 In a clean worktree at the live PR head, prepare the locked Python 3.12
 dev environment and the parser from `.github/gnn-pin.json`. Run
