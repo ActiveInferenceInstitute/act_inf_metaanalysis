@@ -1,6 +1,6 @@
 # Knowledge Graph Tests Architecture
 
-**Archived test module** in the `projects_archive/act_inf_metaanalysis/tests/knowledge_graph/` directory.
+**Test module** in the `tests/knowledge_graph/` directory.
 
 ## Overview
 

@@ -1,6 +1,6 @@
 # Advanced Visualization Subpackage — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/visualization/advanced/`.
+**Module** at `src/visualization/advanced/`.
 
 ## Overview
 

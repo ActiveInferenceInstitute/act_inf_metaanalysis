@@ -1,6 +1,6 @@
 # Active Inference Meta-Analysis
 
-**Archived project** under `projects_archive/act_inf_metaanalysis/` in the template monorepo (when checked out there). As a standalone repository it is **not** discovered by template pipeline discovery (`projects/` only). To run locally, execute scripts from this directory or promote the tree back to `projects/`.
+**Standalone repository** (canonical home). A copy is also mirrored under `projects_archive/act_inf_metaanalysis/` in the template monorepo, where template pipeline discovery (`projects/` only) does not run it. Run everything from this repository's root.
 
 ## Overview
 
@@ -44,12 +44,12 @@ A computational meta-analysis of the Active Inference and Free Energy Principle 
 - **Deterministic Results**: Fixed RNG seeds (seed=42) for reproducibility
 - **Structured Logging**: All scripts use Python `logging` module with configurable `--log-level`
 - **Resumable Downloads**: `--resume` flag loads existing corpus before fetching, skipping papers already downloaded
-- **Standalone / archived**: Not discovered by template `./run.sh` while under `projects_archive/`; run scripts directly or promote to `projects/` for pipeline integration
+- **Standalone**: run scripts and gates from the repository root; the template-monorepo mirror under `projects_archive/` is not run by the template `./run.sh`
 
 ## Directory Structure
 
 ```text
-projects_archive/act_inf_metaanalysis/
+act_inf_metaanalysis/
 ├── act_inf_metaanalysis_v2.0.6_2026-07-26.pdf  # date-stamped publication artifact
 ├── src/                        # Core library (5 packages, 53 modules)
 │   ├── __init__.py
@@ -202,7 +202,9 @@ uv sync --extra dev
 
 ## Required local PR check
 
-The required GitHub status is `gate (local, lint, types, docs, gnn, tests)`.
+The `main` ruleset currently requires no status check, and hosted Actions runs are
+not executing for this organization, so run the arms below locally before merging.
+Maintainers may publish the `gate (local, lint, types, docs, gnn, tests)` status.
 In a clean worktree at the live PR head, prepare the locked Python 3.12
 dev environment and the parser from `.github/gnn-pin.json`. Run
 `./run.sh lint`, `./run.sh types`, `./run.sh docs`, `./run.sh gnn` and
