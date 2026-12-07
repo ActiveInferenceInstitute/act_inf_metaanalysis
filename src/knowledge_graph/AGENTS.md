@@ -1,6 +1,6 @@
 # Knowledge Graph Module — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/knowledge_graph/`.
+**Module** at `src/knowledge_graph/`.
 
 ## Overview
 

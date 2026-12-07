@@ -1,6 +1,6 @@
 # Analysis Module — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/analysis/`.
+**Module** at `src/analysis/`.
 
 ## Overview
 

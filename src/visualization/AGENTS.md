@@ -1,6 +1,6 @@
 # Visualization Module — Agent Directives
 
-**Archived module** at `projects_archive/act_inf_metaanalysis/src/visualization/`.
+**Module** at `src/visualization/`.
 
 ## Overview
 
