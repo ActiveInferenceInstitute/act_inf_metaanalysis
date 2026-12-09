@@ -16,10 +16,20 @@ Use the [documentation index](documentation-index.md) to browse the
 those guides. Historical pipeline receipts record its original
 `doc/tooling_inventory.yaml` path.
 
-The complete generated `output/` tree is versioned in the public repository for
+The generated `output/` tree is versioned in the public repository for
 reproducibility. It contains the current data, 16 figures, hydrated manuscript,
-HTML/PDF renders, reports, validation records, release package, and dated
-snapshots. Local environments and caches remain excluded by `.gitignore`.
+HTML/PDF renders, reports and validation records. The archived trees (the dated
+snapshot `output/snapshots/20260724T161303Z/` and the staged nanopublication
+packages `output/release/nanopublications-2026-07-24/` and `-2026-07-26/`, about
+71 MB) are published as assets of the
+[`output-archive-v2.0.6`](https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/releases/tag/output-archive-v2.0.6)
+release; [`output/release-manifest.tsv`](../output/release-manifest.tsv) lists each
+file's original path, size and SHA-256, and `scripts/fetch_release_assets.sh`
+restores them in place (checked against the manifest). Reports that cite those
+paths (for example `output/reports/evidence_registry.json` and
+`pipeline_manifest.json`) keep their original paths and hashes. New snapshots and
+staged packages stay local (`.gitignore`) and are published the same way.
+Local environments and caches remain excluded by `.gitignore`.
 
 > See the [reference guide conventions](reference/AGENTS.md),
 > [project-wide contributor conventions](../AGENTS.md), and
