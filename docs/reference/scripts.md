@@ -486,6 +486,9 @@ keeps the preflight failed even when the local RDF package is valid. Because
 Stages 11–13 can add outputs after the initial Stage 09 manifest, Stage 10
 refreshes `pipeline_manifest.json` after writing its own report; this is the
 final output-hash closure for the documented sequence.
+`output/release/` is gitignored: publish a staged package as GitHub release
+assets (see `output/release-manifest.tsv` and `scripts/fetch_release_assets.sh`
+for the archived 2026-07-24 and 2026-07-26 packages).
 
 ```bash
 uv run python scripts/10_release_preflight.py
@@ -506,7 +509,10 @@ uv run python scripts/11_prepare_evidence_pilots.py --fulltext-size 100 --human-
 
 Writes a deterministic file/size inventory and lists retained snapshots. With
 `--label`, it copies the current output tree to a new non-overwriting snapshot;
-it never deletes or replaces an existing snapshot.
+it never deletes or replaces an existing snapshot. `output/snapshots/` is
+gitignored; the archived `20260724T161303Z` snapshot is restored with
+`scripts/fetch_release_assets.sh` (stage 14 likewise needs a staged package
+under `output/release/`).
 
 ```bash
 uv run python scripts/12_snapshot_output.py

@@ -1,5 +1,14 @@
 # CHANGELOG.md
 
+## Unreleased — archived output trees moved to a GitHub release (2026-12-08)
+
+- `output/snapshots/20260724T161303Z/` and `output/release/nanopublications-2026-07-24/`,
+  `-2026-07-26/` (468 files, about 71 MB) are no longer tracked; they are assets of the
+  `output-archive-v2.0.6` release. `output/release-manifest.tsv` records each asset's original path,
+  size and SHA-256; `scripts/fetch_release_assets.sh` restores them in place and checks the digests.
+- `/output/snapshots/` and `/output/release/` are gitignored; reports that cite those paths keep their
+  original paths and hashes.
+
 ## Unreleased — GNN importer pin moved to v5.1.0 (2026-11-24)
 
 - Move `.github/gnn-pin.json` and the current-pin statements in `gnn/README.md`,

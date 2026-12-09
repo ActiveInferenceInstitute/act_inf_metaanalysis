@@ -9,3 +9,8 @@ __pycache__/
 dist/
 build/
 .coverage*
+
+# Archived output trees are published as GitHub release assets (output/release-manifest.tsv;
+# restore with scripts/fetch_release_assets.sh). New snapshots and staged packages stay local.
+/output/snapshots/
+/output/release/
