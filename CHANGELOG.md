@@ -9,6 +9,21 @@
 - `/output/snapshots/` and `/output/release/` are gitignored; reports that cite those paths keep their
   original paths and hashes.
 
+## Unreleased — GNN pin moved to v6.0.0; archived outputs relocated (2026-12-09)
+
+- Move `.github/gnn-pin.json` and the current-pin statements in `gnn/README.md`,
+  `gnn/AGENTS.md`, `.github/GNN.md`, `docs/README.md` and
+  `docs/workflows/publishing.md` from `v5.1.0`
+  (`75c834bd8519dc7b5adc4d24f16bf393cfd1ecdf`) to `v6.0.0`
+  (`574a43ed25670d52e1e6c0a8418ab25cb2f47041`, recorded 2026-12-06; #43).
+  `./run.sh gnn` installs 6.0.0 from that revision and parses and type-checks
+  all three sketches; the three sketches are authored here, so their recorded
+  model digests are unchanged and are re-recorded in `gnn/README.md`.
+- The archived output trees (`output/snapshots/20260724T161303Z/` and the
+  staged nanopublication packages, about 71 MB) are now assets of the
+  `output-archive-v2.0.6` release (#46), with `output/release-manifest.tsv` and
+  `scripts/fetch_release_assets.sh` restoring them in place.
+
 ## Unreleased — GNN importer pin moved to v5.1.0 (2026-11-24)
 
 - Move `.github/gnn-pin.json` and the current-pin statements in `gnn/README.md`,
