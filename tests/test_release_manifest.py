@@ -62,3 +62,5 @@ def test_fetch_script_reads_this_manifest() -> None:
     script = (PROJECT / "scripts" / "fetch_release_assets.sh").read_text(encoding="utf-8")
     assert "output/release-manifest.tsv" in script
     assert "sha256sum -c" in script
+    # GitHub rejects empty release assets: zero-byte rows are created locally.
+    assert '"$bytes" = 0' in script
