@@ -718,9 +718,9 @@ committed; entries are marked ✓ with the commit reference. Full narrative in
    live-source release blocker for a new publication snapshot. Blocked on the
    Semantic Scholar API (terminal 429/500); unblocked by a maintainer with an
    API key or by the provider restoring the endpoint.
-2. **GNN pin move to `v5.1.0`:** re-run `./run.sh gnn`, re-record the model
-   digests, and move the pin file plus the five documents that quote the
-   revision. Internal; no external blocker.
+2. ✓ **GNN pin move to `v6.0.0`:** done in PR #43 (`64486e6`). The pin file and
+   the documents that quote the revision are moved, `./run.sh gnn` is green at
+   the pinned revision, and the model digests are re-recorded in `gnn/README.md`.
 3. **MED-03 / MED-04 / MED-05:** external deposit and validation pilots after the
    primary source-complete snapshot is frozen. Each is blocked on a decision or
    resource outside this repository (deposit target and upload authorization;
