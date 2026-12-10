@@ -126,7 +126,14 @@ def _evidence(name: str, log: str) -> str:
     if name == "render":
         payload = _json_receipt(log)
         if payload is None or "figures" not in payload:
-            return "no render receipt"
+            # A refused render names its reason on a ``render: ...`` line; keep it
+            # in the receipt so a skipped arm says why it was skipped.
+            reasons = re.findall(r"^render: (.+)$", log, flags=re.MULTILINE)
+            return (
+                f"no render receipt ({reasons[-1].strip().replace('|', '/')})"
+                if reasons
+                else "no render receipt"
+            )
         return (
             f"{payload.get('sections')} sections, {payload.get('figures')} figures, "
             f"PDF {payload.get('pdf_bytes', 0)} bytes, HTML {payload.get('html_bytes', 0)} bytes"
