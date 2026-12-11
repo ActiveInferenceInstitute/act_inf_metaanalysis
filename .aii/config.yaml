@@ -63,18 +63,24 @@ artifacts:
 - path: tests
   kind: test
   description: Test suite.
-- path: manuscript
+- path: docs/manuscript
   kind: publication
   description: Manuscript sources and artifacts.
 - path: docs
   kind: doc
   description: Documentation hub (README, documentation index, generated gate receipt).
-- path: doc
+- path: docs/reference
   kind: doc
   description: Long-form guides (architecture, data formats, citation metadata, API reference, scripts, testing).
 - path: CHANGELOG.md
   kind: doc
   description: Changelog.
+- path: docs/documentation-index.md
+  kind: doc
+  description: Documentation index (flat index of long-lived docs).
+- path: docs/workflows/publishing.md
+  kind: doc
+  description: Publishing workflow documentation.
 provenance:
   license: CC-BY-4.0
   citation:
@@ -126,6 +132,4 @@ docs:
 - docs/INTEGRATION.md
 - docs/README.md
 - docs/AGENTS.md
-- ../docs/documentation-index.md
-- ../docs/workflows/publishing.md
 schema: aii-sidecar/v1
