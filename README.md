@@ -391,3 +391,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for the full per-release history (v2.0.0 â†
 This repository carries a committed [`.aii/`](.aii/README.md) sidecar with curated
 InstituteOS metadata (`aii-sidecar/v1`): category, maturity, ecosystem relations,
 key artifacts, provenance, and portable tasks. InstituteOS reads this metadata.
+
+## Active Inference Skills
+
+See the [repository skill bundle](skills/README.md) for portable procedures, their source revisions, and installation instructions.
