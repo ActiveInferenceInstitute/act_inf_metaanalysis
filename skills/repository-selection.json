@@ -1,49 +1,49 @@
 {
-  "schema": "aii-host-skill-bundle/v1",
+  "host_baseline": "fd8fb65fc42e9add297925e2b5e3e1ebb2e49a7a",
   "host_repository": "ActiveInferenceInstitute/act_inf_metaanalysis",
-  "host_baseline": "126c8bdefd35b132c9d68e7e89eb60a38472462d",
-  "skills_source": {
-    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
-    "commit": "a51b4323f4aab07011948cb223203b9410a256e5"
-  },
+  "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
     "aii-audit-nanopublications",
     "aii-trace-research-claim"
   ],
   "selection": {
-    "repository": "ActiveInferenceInstitute/act_inf_metaanalysis",
-    "revision": "65088ea45924297694ff65d5e838540fdd381d27",
-    "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/src/knowledge_graph/README.md",
     "direct_skills": [
       "aii-audit-nanopublications",
       "aii-trace-research-claim"
     ],
     "prerequisite_skills": [],
+    "repository": "ActiveInferenceInstitute/act_inf_metaanalysis",
+    "revision": "65088ea45924297694ff65d5e838540fdd381d27",
     "routes": [
       {
-        "route_id": "metaanalysis-nanopublication",
+        "qualification": "pass",
         "revision": "65088ea45924297694ff65d5e838540fdd381d27",
-        "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/README.md",
+        "route_id": "metaanalysis-nanopublication",
+        "run_ids": [
+          "nanopublication"
+        ],
         "runtime": "local",
         "skills": [
           "aii-audit-nanopublications"
         ],
-        "qualification": "pass",
-        "run_ids": [
-          "nanopublication"
-        ]
+        "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/README.md"
       },
       {
-        "route_id": "repo-1204226043",
+        "qualification": "reference",
         "revision": "65088ea45924297694ff65d5e838540fdd381d27",
-        "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/src/knowledge_graph/README.md",
+        "route_id": "repo-1204226043",
+        "run_ids": [],
         "runtime": null,
         "skills": [
           "aii-trace-research-claim"
         ],
-        "qualification": "reference",
-        "run_ids": []
+        "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/src/knowledge_graph/README.md"
       }
-    ]
+    ],
+    "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/src/knowledge_graph/README.md"
+  },
+  "skills_source": {
+    "commit": "bf2042e70430b9ec5787559c7fca26b87d3c15aa",
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
