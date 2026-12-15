@@ -1,5 +1,5 @@
 {
-  "host_baseline": "4069be6ab6054843623e63cd60d8bb5ba76d6b05",
+  "host_baseline": "a795826633a825838476d09aff4f4dd5c01332bd",
   "host_repository": "ActiveInferenceInstitute/act_inf_metaanalysis",
   "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
@@ -43,7 +43,7 @@
     "url": "https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis/blob/65088ea45924297694ff65d5e838540fdd381d27/src/knowledge_graph/README.md"
   },
   "skills_source": {
-    "commit": "5e8317002b02f17a1f5b97f458027e85953b4a7d",
+    "commit": "472c77a40b751349e09583bae328e5879249ee55",
     "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
