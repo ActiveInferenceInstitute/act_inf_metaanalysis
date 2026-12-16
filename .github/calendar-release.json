@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "ActiveInferenceInstitute/act_inf_metaanalysis",
+  "tag": "v2026.12.16",
+  "mode": "snapshot",
+  "anchors": [
+    "pyproject.toml",
+    "src/config.py",
+    "output/release-manifest.tsv",
+    "scripts/14_verify_release_package.py"
+  ],
+  "rationale": "The calendar label identifies a source snapshot alongside the released corpus, pipeline and prompt versions."
+}
