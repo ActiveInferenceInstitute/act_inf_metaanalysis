@@ -209,11 +209,10 @@ Maintainers may publish the `gate (local, lint, types, docs, gnn, tests)` status
 In a clean worktree at the live PR head, prepare the locked Python 3.12
 dev environment and the parser from `.github/gnn-pin.json`. Run
 `./run.sh lint`, `./run.sh types`, `./run.sh docs`, `./run.sh gnn` and
-`./run.sh test-full` in one qualified GitVault test launch. The full test
+`./run.sh test-full` in one local test run. The full test
 arm enforces 90% coverage.
 
-Keep the source-bound receipt and all gate output. Use the mapped
-`github-status` plan and apply workflow to publish success only on the
+Keep the source-bound receipt and all gate output. Publish success through GitHub only on the
 verified current PR head, then read back the required check. Repeat
 verification if the head changes.
 [Run and publish the local PR check](README.md#required-local-pr-check).
