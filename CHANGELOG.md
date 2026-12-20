@@ -132,14 +132,14 @@ The dated entries below remain historical evidence.
 
 ### Recorded commands, bindings, and limits
 
-Both receipts are GitVault `test`-classification launches, using CPython 3.15.2
+Both receipts are local test launches, using CPython 3.15.2
 and imports selected from the isolated lane. The following path abbreviations
 transcribe the recorded `ACTUAL_COMMAND` arrays, including the first command's
 repeated output options; they are not additional executions:
 
 ```bash
-G=/Users/friedman/Documents/Git/gitvault
-PY="$G/Username/ActiveInferenceInstitute/Public/act_inf_metaanalysis/.venv/bin/python"
+G="${HISTORICAL_ROOT:?Set the original run root}"
+PY="${HISTORICAL_PYTHON:?Set the original project interpreter}"
 C="$G/Local/execution-launches/resume-federation-metaanalysis-contracts-05c4e277/64159-0378b23fcd404cf19d581613b6f946ad"
 R="$G/Local/execution-launches/resume-federation-metaanalysis-fixed-959f7f89/64305-7e43a8f29e92468e8fe1f65356e701aa"
 cd "$G/Local/worktrees/aii-implement-act_inf_metaanalysis-20261113"
