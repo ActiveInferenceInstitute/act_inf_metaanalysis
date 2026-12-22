@@ -17,7 +17,7 @@
 >
 > **Line-count reality check (2026-07-31):** the historical "largest `src/`
 > module ≤250 lines" PASS no longer holds. Post-feature modules that exceed the
-> 250-line aspirational guideline: `docs/manuscript/variables.py` (879),
+> 250-line aspirational guideline: `src/manuscript/variables.py` (879),
 > `knowledge_graph/llm_extraction.py` (526), `knowledge_graph/nanopublication.py`
 > (484), `literature/semantic_scholar.py` (476), `analysis/artifact_contract.py`
 > (470), `visualization/hypothesis_charts.py` (388), `literature/search_runner.py`
