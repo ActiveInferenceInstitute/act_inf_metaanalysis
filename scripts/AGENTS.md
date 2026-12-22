@@ -14,7 +14,7 @@ scripts/
 ├── 02_meta_analysis_pipeline.py  # → analysis/pipeline_runner.py
 ├── 03_build_knowledge_graph.py   # → knowledge_graph/kg_runner.py
 ├── 04_generate_figures.py        # → visualization/figure_runner.py
-├── z_generate_manuscript_variables.py # canonical → docs/manuscript/variables.py
+├── z_generate_manuscript_variables.py # canonical → src/manuscript/variables.py
 ├── 15_render_publication.py     # PDF/HTML render from declared variables
 ├── gate.py                      # canonical gate arm commands (./run.sh)
 ├── check_docs.py                # relative-link + index check
