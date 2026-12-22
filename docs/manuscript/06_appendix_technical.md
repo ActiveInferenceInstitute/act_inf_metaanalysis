@@ -39,7 +39,7 @@ function score(H, assertions):
     return (S - C) / A_all  if A_all > 0  else 0
 ```
 
-Boundary tests in `tests/test_scoring.py` confirm that all-support fixtures yield $+1$, all-contradict fixtures yield $-1$, and balanced fixtures yield $0$ within numerical tolerance.
+Boundary tests in `tests/knowledge_graph/test_hypothesis.py` confirm that all-support fixtures yield $+1$, all-contradict fixtures yield $-1$, and balanced fixtures yield $0$ within numerical tolerance.
 
 \FloatBarrier
 

@@ -217,6 +217,14 @@ class TestScoreHypothesis:
         score = score_hypothesis(assertions, "FEP_UNIVERSALITY")
         assert abs(score - (-1.0)) < 1e-10
 
+    def test_balanced_assertions_give_zero(self) -> None:
+        """Equally weighted support and contradiction should cancel."""
+        assertions = [
+            _make_assertion(assertion_id="b1", assertion_type="supports", citation_count=10),
+            _make_assertion(assertion_id="b2", assertion_type="contradicts", citation_count=10),
+        ]
+        assert abs(score_hypothesis(assertions, "FEP_UNIVERSALITY")) < 1e-10
+
     def test_neutral_only_gives_zero(self) -> None:
         """Neutral-only assertions contribute to denominator but not numerator."""
         assertions = [
