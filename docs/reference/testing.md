@@ -171,7 +171,7 @@ Key points:
 | `visualization/test_style.py` | `style.py` | ~5 | VIZ_CONFIG palette and font size enforcement |
 | `test_config_loader.py` | `config_loader.py` | 6 | Search/KG YAML loading, defaults, and the no-mock `ImportError` subprocess path |
 | `test_scripts.py` | All orchestrator/helper scripts | ~8 | Argument parsing, defaults, module importability |
-| `test_variables.py` | `docs/manuscript/variables.py` | ~47 | LaTeX formatting, JSONL counting, compute_variables with full/partial/empty output, H1–H8 alias order, inject_variables |
+| `test_variables.py` | `src/manuscript/variables.py` | ~47 | LaTeX formatting, JSONL counting, compute_variables with full/partial/empty output, H1–H8 alias order, inject_variables |
 | `analysis/test_hypothesis_weights.py` | `hypothesis_weights.py` | 7 | All six weighting policies incl. age-discount decay and field normalization (MED-17) |
 | `test_suite_inventory.py` | (whole suite) | 2 | AST guard: no duplicate top-level test classes, no test-less `Test*` classes (MIN-06) |
 
