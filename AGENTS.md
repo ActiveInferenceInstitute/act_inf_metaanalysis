@@ -204,12 +204,12 @@ uv sync --extra dev
 
 The `main` ruleset currently requires no status check, and hosted GitHub Actions is
 currently unavailable for the organization, so the local gate is the evidence: run
-`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full` on the PR head before merging.
+`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full && ./run.sh render` on the PR head before merging. The `render` arm needs `pandoc`, `xelatex`, `bibtex` and `pdftotext`; without them `test-full` fails rather than skipping the rendering contracts.
 Maintainers may publish the `gate (local, lint, types, docs, gnn, tests)` status.
 In a clean worktree at the live PR head, prepare the locked Python 3.12
 dev environment and the parser from `.github/gnn-pin.json`. Run
-`./run.sh lint`, `./run.sh types`, `./run.sh docs`, `./run.sh gnn` and
-`./run.sh test-full` in one local test run. The full test
+`./run.sh lint`, `./run.sh types`, `./run.sh docs`, `./run.sh gnn`,
+`./run.sh test-full` and `./run.sh render` in one local test run. The full test
 arm enforces 90% coverage.
 
 Keep the source-bound receipt and all gate output. Publish success through GitHub only on the

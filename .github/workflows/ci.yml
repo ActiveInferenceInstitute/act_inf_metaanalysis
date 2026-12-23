@@ -1,6 +1,6 @@
 # Hosted GitHub Actions is currently unavailable for the ActiveInferenceInstitute
 # organization. Until it returns, the local gate is the merge evidence:
-#   ./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full
+#   ./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full && ./run.sh render
 name: CI
 
 on:
@@ -48,5 +48,18 @@ jobs:
       - name: Pinned GNN conformance
         run: ./run.sh gnn
 
+      # The required local check runs `./run.sh render`; test-full sets
+      # AIM_REQUIRE_PUBLICATION_TOOLS=1, so the rendering contracts fail rather
+      # than skip when these executables are absent.
+      - name: Install the publication toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            pandoc texlive-xetex texlive-latex-recommended texlive-latex-extra \
+            poppler-utils
+
       - name: Test + coverage gate
         run: ./run.sh test-full
+
+      - name: Publication render
+        run: ./run.sh render
