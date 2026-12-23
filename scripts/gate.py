@@ -66,9 +66,20 @@ def _display(name: str) -> str:
     return " ".join(ARMS[name])
 
 
-def _run_argv(argv: tuple[str, ...], *, capture: bool = False) -> tuple[int, str]:
+# Per-arm environment. `test-full` is the arm the required local check runs, so
+# it refuses to skip the publication-rendering contracts when Pandoc/XeLaTeX are
+# absent; a bare `pytest` on a partial host still skips them with a reason.
+ARM_ENV: dict[str, dict[str, str]] = {
+    "test-full": {"AIM_REQUIRE_PUBLICATION_TOOLS": "1"},
+}
+
+
+def _run_argv(
+    argv: tuple[str, ...], *, capture: bool = False, extra_env: dict[str, str] | None = None
+) -> tuple[int, str]:
     env = dict(os.environ)
     env.setdefault("PYTHONUNBUFFERED", "1")
+    env.update(extra_env or {})
     completed = subprocess.run(
         argv,
         cwd=ROOT,
@@ -82,7 +93,7 @@ def _run_argv(argv: tuple[str, ...], *, capture: bool = False) -> tuple[int, str
 def _stream_arm(name: str) -> int:
     print(f"[gate] {name}: {' '.join(ARMS[name])}", flush=True)
     started = time.perf_counter()
-    code, _ = _run_argv(ARMS[name])
+    code, _ = _run_argv(ARMS[name], extra_env=ARM_ENV.get(name))
     elapsed = time.perf_counter() - started
     print(f"[gate] {name}: exit {code} in {elapsed:.1f}s", flush=True)
     return code
@@ -224,7 +235,9 @@ def _bench() -> int:
         print(f"[bench] {name}", flush=True)
         started = time.perf_counter()
         try:
-            code, log = _run_argv(ARMS[name], capture=True)
+            code, log = _run_argv(
+                ARMS[name], capture=True, extra_env=ARM_ENV.get(name)
+            )
         except FileNotFoundError as exc:
             code, log = 127, f"{exc}\n"
         elapsed = time.perf_counter() - started

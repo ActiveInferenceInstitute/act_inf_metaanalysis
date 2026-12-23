@@ -21,6 +21,30 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "15_render_publicatio
 pytestmark = pytest.mark.slow
 
 
+def _gate_requires_publication_tools() -> bool:
+    """Whether the publication tests must fail rather than skip.
+
+    ``test-full`` sets ``AIM_REQUIRE_PUBLICATION_TOOLS=1`` because the required
+    local check runs ``./run.sh render`` too: a host without the toolchain must
+    fail the gate instead of quietly turning these rendering contracts into
+    skips. A bare ``pytest`` on a partial host still skips with a reason.
+    """
+    return os.environ.get("AIM_REQUIRE_PUBLICATION_TOOLS") == "1"
+
+
+def _skip_without_pandoc() -> bool:
+    return (
+        not _gate_requires_publication_tools() and shutil.which("pandoc") is None
+    )
+
+
+def _skip_without_render_tools() -> bool:
+    return not _gate_requires_publication_tools() and any(
+        shutil.which(tool) is None
+        for tool in ("pandoc", "xelatex", "bibtex", "pdftotext")
+    )
+
+
 class Surface(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -130,7 +154,7 @@ def _render(manuscript: Path, inputs: Path, output: Path, *, relative_output: bo
     )
 
 
-@pytest.mark.skipif(shutil.which("pandoc") is None, reason="requires installed Pandoc")
+@pytest.mark.skipif(_skip_without_pandoc(), reason="requires installed Pandoc")
 @pytest.mark.parametrize("relative_output", [False, True])
 def test_html_retains_tables_citations_bibliography_and_external_assets(
     tmp_path: Path, relative_output: bool,
@@ -158,7 +182,7 @@ def test_html_retains_tables_citations_bibliography_and_external_assets(
     assert "visible" in " ".join(surface.text)
 
 
-@pytest.mark.skipif(shutil.which("pandoc") is None, reason="requires installed Pandoc")
+@pytest.mark.skipif(_skip_without_pandoc(), reason="requires installed Pandoc")
 @pytest.mark.parametrize("math_open,math_close", [(r"\[", r"\]"), ("$$", "$$")])
 def test_html_expands_declared_manuscript_math_macros(
     tmp_path: Path, math_open: str, math_close: str,
@@ -192,7 +216,7 @@ def test_html_expands_declared_manuscript_math_macros(
     assert not any(command in html for command in (r"\score", r"\cagr", r"\F", r"\KL", r"\E"))
 
 
-@pytest.mark.skipif(shutil.which("pandoc") is None, reason="requires installed Pandoc")
+@pytest.mark.skipif(_skip_without_pandoc(), reason="requires installed Pandoc")
 def test_html_missing_bibliographic_key_does_not_publish_success(tmp_path: Path):
     manuscript, inputs, output = _inputs(tmp_path)
     source = manuscript / "01_results.md"
@@ -203,7 +227,7 @@ def test_html_missing_bibliographic_key_does_not_publish_success(tmp_path: Path)
 
 
 @pytest.mark.skipif(
-    any(shutil.which(tool) is None for tool in ("pandoc", "xelatex", "bibtex", "pdftotext")),
+    _skip_without_render_tools(),
     reason="requires installed Pandoc, XeLaTeX, BibTeX and pdftotext",
 )
 def test_repeated_pdf_render_refreshes_citations_and_bibliography(tmp_path: Path):

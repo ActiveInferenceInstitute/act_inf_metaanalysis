@@ -139,7 +139,7 @@ uv run pytest tests/knowledge_graph/test_hypothesis.py -v
 The `main` ruleset currently requires no status check (it only blocks deletion and
 force-push of `main`, as of 2026-12-06), and hosted GitHub Actions is currently
 unavailable for the organization. The local gate is the evidence: run
-`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full` on the pull request head before merging. Maintainers who publish the
+`./run.sh lint && ./run.sh types && ./run.sh docs && ./run.sh gnn && ./run.sh test-full && ./run.sh render` on the pull request head before merging. The `render` arm needs `pandoc`, `xelatex`, `bibtex` and `pdftotext`. Maintainers who publish the
 `gate (local, lint, types, docs, gnn, tests)` commit status through GitHub use the optional procedure below.
 
 Set `PR_NUMBER` to the pull request number. From a standalone clone with
