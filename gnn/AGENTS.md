@@ -68,7 +68,7 @@ uv run pytest --cov=src --cov-fail-under=90 -v
 The sketches themselves are verified by the `Pinned GNN conformance` step of the
 `gate` job (display name `gate (lint, types, docs, gnn, tests)`). It installs the
 revision in [`../.github/gnn-pin.json`](../.github/gnn-pin.json)
-(v6.0.0, `574a43ed25670d52e1e6c0a8418ab25cb2f47041`), then runs `./run.sh gnn`,
+(v6.0.0, `fe5f9cc0d717e71e3855e0029843da4cc98ef3d4`), then runs `./run.sh gnn`,
 which runs `python scripts/validate_gnn_conformance.py`; locally, use the same
 command in an environment with the pinned GNN package installed. The script requires
 `GNNTypeChecker.validate_gnn_files` to return exactly `True` (it returns `2` when files

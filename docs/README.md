@@ -59,7 +59,7 @@ The GNN conformance step runs in the workflow's single `gate` job (display name
 `Pinned GNN conformance` and executes `./run.sh gnn`. It reads
 `.github/gnn-pin.json` — schema `gnn-importer-pin/v1`, repository
 `ActiveInferenceInstitute/Generalized_Notation_Notation`, tag `v6.0.0`,
-revision `574a43ed25670d52e1e6c0a8418ab25cb2f47041` — and parses the three
+revision `fe5f9cc0d717e71e3855e0029843da4cc98ef3d4` — and parses the three
 sketches listed in [`../.github/GNN.md`](../.github/GNN.md). The workflow does
 not use the `ActiveInferenceInstitute/.github` `setup-python-uv` composite
 action; it pins `actions/checkout`, `actions/setup-python`, and
