@@ -71,25 +71,7 @@ class TestMaxPapers:
 
     def test_max_papers_with_resume(self, httpserver: HTTPServer, tmp_path):
         """max_papers counts only newly processed papers, not resumed ones."""
-        from knowledge_graph.nanopublication import (
-            Assertion, create_nanopub, serialize_nanopubs,
-        )
-
         nanopub_path = tmp_path / "nanopublications.jsonl"
-        existing = Assertion(
-            assertion_id="llm_doi:10.1/a_FEP_UNIVERSALITY",
-            paper_id="doi:10.1/a",
-            claim="existing",
-            assertion_type="supports",
-            hypothesis_id="FEP_UNIVERSALITY",
-            confidence=0.8,
-            citation_count=3,
-        )
-        serialize_nanopubs(
-            [create_nanopub(existing, attribution="test")],
-            nanopub_path,
-        )
-
         response_body = {
             "response": json.dumps(valid_llm_response()),
             "done": True,
@@ -113,10 +95,13 @@ class TestMaxPapers:
             make_paper(doi="10.1/b", title="New 1"),
             make_paper(doi="10.1/c", title="New 2"),
         ]
+        previous = extract_assertions_llm(papers, config)
+        assert len(previous) == 3
         assertions = extract_assertions_llm(papers, config)
-
-        # 1 from resumed + 3 from 1 new paper = 4
-        assert len(assertions) == 4
+        assert len(assertions) == 6
+        assert assertions[:3] == previous
+        assert {a.paper_id for a in assertions} == {"doi:10.1/a", "doi:10.1/b"}
+        assert len(httpserver.log) == 2
 
     def test_max_papers_logs_limit(self, httpserver: HTTPServer, caplog):
         """When max_papers is set, a log message announces the limit."""

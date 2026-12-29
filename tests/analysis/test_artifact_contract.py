@@ -9,6 +9,11 @@ import networkx as nx
 import pytest
 
 from analysis.artifact_contract import validate_artifacts
+from config import PIPELINE_VERSION
+from knowledge_graph.hypothesis import STANDARD_HYPOTHESES
+from knowledge_graph.llm_config import LLMConfig
+from knowledge_graph.llm_extraction import extraction_input_hashes
+from knowledge_graph.llm_prompts import hypothesis_dicts, prompt_version
 from knowledge_graph.nanopublication import (
     Assertion,
     create_nanopub,
@@ -17,6 +22,7 @@ from knowledge_graph.nanopublication import (
 )
 from knowledge_graph.provenance import ExtractionProvenance, write_provenance_summary
 from literature.corpus import Corpus
+from literature.fulltext_assessment import assess_corpus
 from literature.models import Paper
 
 
@@ -40,7 +46,12 @@ def complete_artifact_project(tmp_path: Path) -> Path:
         "Corpus {{CORPUS_SIZE}}\n" + figure_labels, encoding="utf-8"
     )
     corpus = Corpus()
-    corpus.add(Paper("Test paper", "active inference abstract", year=2024, doi="10.1/test"))
+    corpus.add(Paper(
+        "Test paper", "active inference abstract", year=2024, doi="10.1/test", citation_count=1,
+    ))
+    input_hashes = extraction_input_hashes(
+        corpus.papers, LLMConfig(), hypotheses=hypothesis_dicts(STANDARD_HYPOTHESES),
+    )
     corpus.save(data / "corpus.jsonl")
     (data / "subfield_classification.json").write_text(
         json.dumps({"A1_formal": 1, "A2_philosophy": 0, "B_tools": 0, "C1_neuroscience": 0,
@@ -82,8 +93,9 @@ def complete_artifact_project(tmp_path: Path) -> Path:
     provenance = ExtractionProvenance.create(
         paper_id="doi:10.1/test", source_passage="abstract",
         model_id="gemma3:4b", llm_url="http://localhost:11434",
-        pipeline_version="fixture-pipeline", prompt_version="fixture-prompt", run_id="run1"
+        pipeline_version=PIPELINE_VERSION, prompt_version=prompt_version(), run_id="run1"
     ).to_dict()
+    provenance["extraction_input_sha256"] = input_hashes[assertion.paper_id]
     nanopub = create_nanopub(assertion, attribution="test", provenance=provenance)
     serialize_nanopubs([nanopub], data / "nanopublications.jsonl")
     serialize_nanopubs_to_trig([nanopub], data / "nanopublications.trig")
@@ -101,23 +113,20 @@ def complete_artifact_project(tmp_path: Path) -> Path:
     for name, payload in {
         "analysis_run.json": {"seed": 42, "n_topics": 2, "topic_stability_seeds": [42, 43]},
         "hypothesis_trends.json": {}, "hypothesis_sensitivity.json": {},
-        "fulltext_assessment.json": {
-            "total_papers": 1,
-            "abstract_coverage": {"has_abstract": 1, "no_abstract": 0},
-            "open_access": {"is_oa": 0, "not_oa": 1, "unknown": 0},
-            "pdf_availability": {"has_pdf_url": 0, "no_pdf_url": 1},
-            "fulltext_source_breakdown": {"none": 1},
-            "fulltext_format": {"no_fulltext_available": 1},
-        },
+        "fulltext_assessment.json": assess_corpus(corpus),
         "validation_metrics.json": {"sample_size": 1},
         "extraction_coverage.json": {"total_papers": 1, "eligible_papers": 1, "processed_papers": 1,
                                       "failed_papers": 0, "unprocessed_papers": 0,
                                       "assertions": 1,
                                       "run_id": "run1", "model_id": "gemma3:4b",
-                                      "prompt_version": "fixture-prompt", "pipeline_version": "fixture-pipeline"},
+                                      "prompt_version": prompt_version(), "pipeline_version": PIPELINE_VERSION},
         "extraction_state.json": {"status": "complete", "run_id": "run1",
-                                   "model_id": "gemma3:4b", "prompt_version": "fixture-prompt",
-                                   "pipeline_version": "fixture-pipeline"},
+                                   "completion_ledger_version": 2, "assertions": 1,
+                                   "extraction_input_sha256": input_hashes,
+                                   "processed_paper_ids": ["doi:10.1/test"],
+                                   "zero_assertion_paper_ids": [],
+                                   "model_id": "gemma3:4b", "prompt_version": prompt_version(),
+                                   "pipeline_version": PIPELINE_VERSION},
     }.items():
         (data / name).write_text(json.dumps(payload), encoding="utf-8")
 
@@ -217,3 +226,213 @@ def test_effective_seed_override_is_admitted_and_stale_stability_rejected(
     result = validate_artifacts(output, complete_artifact_project)
     assert result["status"] == "fail"
     assert "topic stability primary seed does not match effective analysis run" in result["errors"]
+
+
+def test_artifact_contract_rejects_noncanonical_duplicate_rows(
+    complete_artifact_project: Path,
+) -> None:
+    output = complete_artifact_project / "output"
+    path = output / "data" / "corpus.jsonl"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps({"title": "Other title", "doi": "https://doi.org/10.1/TEST"}) + "\n"
+        )
+    report = validate_artifacts(output, complete_artifact_project)
+    assert "corpus contains duplicate or invalid paper records" in report["errors"]
+
+
+def test_artifact_contract_rejects_stale_nanopub_after_identity_change(
+    complete_artifact_project: Path,
+) -> None:
+    output = complete_artifact_project / "output"
+    path = output / "data" / "corpus.jsonl"
+    paper = json.loads(path.read_text())
+    paper["doi"] = "10.1/replacement"
+    path.write_text(json.dumps(paper) + "\n", encoding="utf-8")
+    report = validate_artifacts(output, complete_artifact_project)
+    assert (
+        "nanopublication references a paper ID absent from the reconciled corpus"
+        in report["errors"]
+    )
+
+
+def test_missing_summary_does_not_disable_assertion_or_ledger_checks(
+    complete_artifact_project: Path,
+) -> None:
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    (output / "reports" / "extraction_provenance_summary.json").unlink()
+    Corpus([Paper("Replacement", "eligible", doi="10.1/other")]).save(data / "corpus.jsonl")
+    report = validate_artifacts(output, complete_artifact_project)
+    assert report["status"] == "fail"
+    assert "missing report artifact: extraction_provenance_summary.json" in report["errors"]
+    assert "nanopublication references a paper ID absent from the reconciled corpus" in report["errors"]
+    assert "completion ledger IDs absent from the eligible corpus: processed_paper_ids" in report["errors"]
+    assert "citation graph paper IDs disagree with the reconciled corpus" in report["errors"]
+
+
+@pytest.mark.parametrize(
+    ("update", "error"),
+    [
+        ({"zero_assertion_paper_ids": ["doi:10.1/old"]},
+         "completion ledger IDs absent from the eligible corpus: zero_assertion_paper_ids"),
+        ({"processed_paper_ids": ["doi:10.1/old"]},
+         "completion ledger IDs absent from the eligible corpus: processed_paper_ids"),
+        ({"processed_paper_ids": ["doi:10.1/test", "doi:10.1/test"]},
+         "duplicate completion ledger IDs: processed_paper_ids"),
+        ({"processed_paper_ids": [None]}, "invalid completion ledger field: processed_paper_ids"),
+        ({"zero_assertion_paper_ids": ["doi:10.1/test"]},
+         "completion ledger outcomes disagree with persisted assertions"),
+        ({"completion_ledger_version": 1}, "extraction state needs a version 2 completion ledger"),
+        ({"completion_ledger_version": 2.0}, "extraction state needs a version 2 completion ledger"),
+        ({"assertions": 0}, "extraction state disagrees with coverage: assertions"),
+        ({"status": "running"}, "extraction state is not complete: running"),
+        ({"run_id": "different"}, "extraction state disagrees with coverage: run_id"),
+        ({"processed_paper_ids": []}, "completed paper IDs do not cover exactly the eligible corpus"),
+    ],
+)
+def test_artifact_contract_requires_exact_completion_ledger(
+    complete_artifact_project: Path, update: dict, error: str,
+) -> None:
+    output = complete_artifact_project / "output"
+    state_path = output / "data" / "extraction_state.json"
+    state_path.write_text(json.dumps({**json.loads(state_path.read_text()), **update}))
+    report = validate_artifacts(output, complete_artifact_project)
+    assert report["status"] == "fail"
+    assert error in report["errors"]
+
+
+def test_missing_nanopubs_cannot_hide_retired_zero_outcome(complete_artifact_project: Path):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    (data / "nanopublications.jsonl").unlink()
+    state_path = data / "extraction_state.json"
+    state = json.loads(state_path.read_text())
+    state["zero_assertion_paper_ids"] = ["doi:10.1/retired"]
+    state_path.write_text(json.dumps(state))
+    report = validate_artifacts(output, complete_artifact_project)
+    assert "completion ledger IDs absent from the eligible corpus: zero_assertion_paper_ids" in report["errors"]
+    assert "zero-assertion IDs are missing from completed paper IDs" in report["errors"]
+
+
+def test_record_without_abstract_cannot_be_claimed_as_completed(complete_artifact_project: Path):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    Corpus([Paper("Empty", doi="10.1/test")]).save(data / "corpus.jsonl")
+    report = validate_artifacts(output, complete_artifact_project)
+    assert "extraction eligible-paper count disagrees with corpus abstracts" in report["errors"]
+    assert "nanopublication references an ineligible paper" in report["errors"]
+    assert "completion ledger IDs absent from the eligible corpus: processed_paper_ids" in report["errors"]
+
+
+def test_artifact_contract_rejects_stale_stored_source_evidence(complete_artifact_project: Path):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    path = data / "corpus.jsonl"
+    row = json.loads(path.read_text())
+    row["source_records"] = [{"title": "other", "doi": "10.1/test"}]
+    path.write_text(json.dumps(row) + "\n")
+    (data / "extraction_state.json").write_text("[]")
+    errors = validate_artifacts(output, complete_artifact_project)["errors"]
+    assert any("invalid corpus snapshot" in error for error in errors)
+    assert "invalid extraction completion ledger" in errors
+    path.write_text('{"title": "Test", "identifier_aliases": ["invalid"]}\n')
+    errors = validate_artifacts(output, complete_artifact_project)["errors"]
+    assert any("invalid corpus record" in error for error in errors)
+
+
+def test_validation_sample_rejects_a_stale_extraction(complete_artifact_project: Path):
+    from analysis.validation_sample import build_stratified_sample
+
+    data = complete_artifact_project / "output" / "data"
+    Corpus([Paper("New", "abstract", doi="10.1/other")]).save(data / "corpus.jsonl")
+    with pytest.raises(ValueError, match="no matching snapshot paper"):
+        build_stratified_sample(data / "nanopublications.jsonl", data / "corpus.jsonl")
+
+
+def test_unreadable_extraction_inputs_do_not_suppress_other_identity_checks(
+    complete_artifact_project: Path,
+):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    report_path = output / "reports" / "extraction_provenance_summary.json"
+    report_path.write_text("invalid")
+    state = data / "extraction_state.json"
+    state.write_text("invalid")
+    Corpus([Paper("Replacement", "abstract", doi="10.1/other")]).save(data / "corpus.jsonl")
+    errors = validate_artifacts(output, complete_artifact_project)["errors"]
+    assert "provenance summary does not match nanopublication JSONL" in errors
+    assert "invalid extraction completion ledger" in errors
+    assert "nanopublication references a paper ID absent from the reconciled corpus" in errors
+    (data / "nanopublications.jsonl").write_text("invalid")
+    state.write_text(json.dumps({"processed_paper_ids": ["doi:10.1/test"]}))
+    errors = validate_artifacts(output, complete_artifact_project)["errors"]
+    assert "cannot read nanopublication records" in errors
+    assert "completion ledger IDs absent from the eligible corpus: processed_paper_ids" in errors
+
+
+@pytest.mark.parametrize("update", [
+    {"citation_count": 238},
+    {"title": "Corrected title"},
+    {"abstract": "Different evidence"},
+    {"year": 2025},
+    {"references": ["openalex:W33"]},
+])
+def test_same_id_cannot_validate_stale_evidence_or_scores(complete_artifact_project: Path, update: dict):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    corpus = data / "corpus.jsonl"
+    corpus.write_text(json.dumps({**json.loads(corpus.read_text()), **update}) + "\n")
+    # A stale score must never even be interpreted when its inputs fail.
+    (data / "hypothesis_scores.json").write_text("invalid")
+    report = validate_artifacts(output, complete_artifact_project)
+    assert report["status"] == "fail"
+    assert any("extraction input validation failed" in error for error in report["errors"])
+    if "citation_count" in update:
+        assert any("citation count disagrees" in error for error in report["errors"])
+
+
+@pytest.mark.parametrize("new_settings", [
+    "llm_extraction:\n  min_confidence: 0.8\n",
+    "llm_extraction:\n  temperature: 0.0\n",
+    "hypothesis_definitions:\n  H1:\n    name: Changed\n    description: New question\n",
+])
+def test_publication_recomputes_the_actual_request_from_configuration(
+    complete_artifact_project: Path, new_settings: str,
+):
+    config = complete_artifact_project / "docs" / "manuscript" / "config.yaml"
+    config.write_text(config.read_text() + new_settings)
+    report = validate_artifacts(complete_artifact_project / "output", complete_artifact_project)
+    assert any("incompatible extraction inputs for assertion" in error for error in report["errors"])
+
+
+def test_artifact_validation_checks_zero_outcome_digest_independently(
+    complete_artifact_project: Path,
+):
+    output = complete_artifact_project / "output"
+    data = output / "data"
+    path = data / "corpus.jsonl"
+    paper = Paper("No retained assertion", "Original text", year=2024, doi="10.1/empty")
+    corpus = Corpus.load(path)
+    corpus.add(paper)
+    corpus.save(path)
+    ledger = data / "extraction_state.json"
+    state = json.loads(ledger.read_text())
+    state["processed_paper_ids"].append(paper.canonical_id)
+    state["zero_assertion_paper_ids"] = [paper.canonical_id]
+    state["extraction_input_sha256"][paper.canonical_id] = "0" * 64
+    ledger.write_text(json.dumps(state))
+    report = validate_artifacts(output, complete_artifact_project)
+    assert any("incompatible extraction inputs in completion ledger" in e for e in report["errors"])
+
+
+def test_artifact_validation_catches_balanced_but_stale_fulltext_format(complete_artifact_project: Path):
+    output = complete_artifact_project / "output"
+    path = output / "data" / "fulltext_assessment.json"
+    data = json.loads(path.read_text())
+    data["identifier_coverage"]["arxiv_id"] = 1
+    data["fulltext_format"].update(no_fulltext_available=0, latex_source_and_pdf=1)
+    path.write_text(json.dumps(data))
+    errors = validate_artifacts(output, complete_artifact_project)["errors"]
+    for group in ("identifier_coverage", "fulltext_format"):
+        assert f"full-text {group} disagrees with reconciled identifiers" in errors

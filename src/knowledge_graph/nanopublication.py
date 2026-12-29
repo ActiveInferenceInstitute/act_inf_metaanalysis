@@ -181,6 +181,14 @@ def nanopub_from_dict(data: dict) -> Nanopublication:
         Reconstructed Nanopublication instance.
     """
     a = data["assertion"]
+    provenance = data.get("provenance")
+    if not isinstance(a, dict) or (provenance is not None and not isinstance(provenance, dict)):
+        raise ValueError("Invalid assertion or provenance object")
+    if isinstance(provenance, dict) and "extraction_input_sha256" in provenance:
+        # A missing weight cannot be distinguished from a real zero once the
+        # legacy default below has been applied. Bound records require it.
+        if type(a.get("citation_count")) is not int or a["citation_count"] < 0:
+            raise ValueError("Bound assertion needs an explicit nonnegative citation_count")
     assertion = Assertion(
         assertion_id=a["assertion_id"],
         paper_id=a["paper_id"],
@@ -199,7 +207,7 @@ def nanopub_from_dict(data: dict) -> Nanopublication:
         assertion=assertion,
         attribution=data.get("attribution", ""),
         created_date=data.get("created_date", ""),
-        provenance=data.get("provenance"),
+        provenance=provenance,
     )
 
 

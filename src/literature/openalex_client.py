@@ -19,7 +19,7 @@ from typing import Optional, Callable
 
 import requests
 
-from .models import Author, Paper
+from .models import Author, Paper, arxiv_from_url, normalize_doi, normalize_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -96,10 +96,7 @@ def _parse_openalex_work(data: dict) -> Paper:
                 orcid = orcid.replace("https://orcid.org/", "")
             authors.append(Author(name=name, affiliation=affiliation, orcid=orcid))
 
-    # DOI: OpenAlex prefixes with https://doi.org/
-    doi = data.get("doi")
-    if doi and doi.startswith("https://doi.org/"):
-        doi = doi.replace("https://doi.org/", "")
+    doi = normalize_doi(data.get("doi") or "") or None
 
     # OpenAlex ID
     openalex_id = data.get("id")
@@ -144,6 +141,23 @@ def _parse_openalex_work(data: dict) -> Paper:
         # Landing page URL as fallback (not direct PDF)
         pass
 
+    # A published work can carry its preprint only in a repository location.
+    # Do not choose between conflicting links or infer IDs from arbitrary hosts.
+    locations = [primary_location, best_oa, {"pdf_url": oa_url}, *(data.get("locations") or [])]
+    arxiv_ids = {
+        identifier
+        for location in locations
+        if isinstance(location, dict)
+        for field in ("landing_page_url", "pdf_url")
+        if (identifier := arxiv_from_url(location.get(field)))
+    }
+    location_conflict = len(arxiv_ids) > 1
+    # The DOI already identifies this preprint. A contrary repository URL
+    # must not introduce a second submission as an alias or citation target.
+    if (doi and (key := normalize_identifier(doi)).startswith("arxiv:")
+            and arxiv_ids != {key.removeprefix("arxiv:")}):
+        arxiv_ids.clear()
+
     # Determine full_text_source from location type
     if pdf_url:
         source_obj = best_oa.get("source") or {}
@@ -161,6 +175,8 @@ def _parse_openalex_work(data: dict) -> Paper:
         authors=authors,
         year=year,
         doi=doi,
+        arxiv_id=next(iter(arxiv_ids)) if len(arxiv_ids) == 1 else None,
+        arxiv_location_conflict=location_conflict,
         openalex_id=openalex_id,
         venue=venue,
         citation_count=citation_count,

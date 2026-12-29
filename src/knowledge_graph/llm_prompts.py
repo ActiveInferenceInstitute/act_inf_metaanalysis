@@ -45,11 +45,13 @@ def build_prompt(paper: Paper, hypotheses: list[dict[str, str]]) -> str:
     )
 
 
-def hypothesis_dicts() -> list[dict[str, str]]:
-    """Convert configured hypotheses to prompt dicts."""
+def hypothesis_dicts(
+    hypotheses: list[_hypothesis_module.Hypothesis] | None = None,
+) -> list[dict[str, str]]:
+    """Render a specified or active hypothesis list without changing global state."""
     return [
         {"id": h.hypothesis_id, "name": h.name, "description": h.description}
-        for h in _hypothesis_module.HYPOTHESES
+        for h in (_hypothesis_module.HYPOTHESES if hypotheses is None else hypotheses)
     ]
 
 

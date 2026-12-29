@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from knowledge_graph.nanopublication import deserialize_nanopubs
-from literature.corpus import Corpus
+from literature.corpus import read_snapshot
 
 
 @dataclass
@@ -51,17 +51,18 @@ def build_stratified_sample(
     """Sample assertions stratified by hypothesis × triage × year bin."""
     rng = random.Random(seed)
     nanopubs = deserialize_nanopubs(nanopub_path)
-    corpus = Corpus.load(corpus_path)
-    paper_lookup = {p.canonical_id: p for p in corpus.papers}
+    paper_lookup = read_snapshot(corpus_path)
 
     strata: dict[str, list[ValidationRow]] = defaultdict(list)
     for np_obj in nanopubs:
         assertion = np_obj.assertion
-        paper = paper_lookup.get(assertion.paper_id)
-        year = paper.year if paper else None
+        if assertion.paper_id not in paper_lookup:
+            raise ValueError(f"Assertion has no matching snapshot paper: {assertion.paper_id}")
+        paper = paper_lookup[assertion.paper_id]
+        year = paper.year
         stratum = f"{assertion.hypothesis_id}|{assertion.assertion_type}|{_year_bin(year)}"
-        abstract = (paper.abstract or "")[:400] if paper else ""
-        title = paper.title if paper else ""
+        abstract = (paper.abstract or "")[:400]
+        title = paper.title
         strata[stratum].append(
             ValidationRow(
                 assertion_id=assertion.assertion_id,

@@ -6,13 +6,16 @@ content.
 """
 
 import json
+from dataclasses import replace
 from datetime import date
+from itertools import permutations
 from pathlib import Path
 
 import pytest
 
-from literature.corpus import Corpus
+from literature.corpus import Corpus, read_snapshot
 from literature.models import Author, Paper
+from literature.openalex_client import _parse_openalex_work
 
 
 # ---------------------------------------------------------------------------
@@ -147,16 +150,12 @@ class TestCorpusAdd:
         assert c.papers[0].abstract == "Full abstract text"
         assert c.papers[0].venue == "Nature"
 
-    def test_dedup_keeps_existing_if_equal_completeness(self):
-        """If new paper has same or less completeness, existing is kept."""
-        c = Corpus()
+    def test_dedup_breaks_equal_completeness_ties_deterministically(self):
+        """The same source wins regardless of retrieval order."""
         first = Paper(title="Test", doi="10.1234/test", year=2020)
         second = Paper(title="Test Other", doi="10.1234/test", year=2021)
-        c.add(first)
-        c.add(second)
-        assert len(c) == 1
-        # Both have completeness 2 (year + doi), first should be kept
-        assert c.papers[0].year == 2020
+        for order in permutations((first, second)):
+            assert Corpus(list(order)).papers == [first]
 
     def test_contains(self):
         """__contains__ checks canonical_id membership."""
@@ -550,3 +549,397 @@ class TestCorpusRemove:
         assert len(c) == 0
         c.add(p)
         assert len(c) == 1
+
+
+def test_doi_case_merges_preserve_source_ids_and_richest_record(tmp_path: Path):
+    doi = "10.1109/TUFFC.2024.3466290"
+    preprint = Paper(title="Draft", doi=doi, arxiv_id="2410.13310", citation_count=3)
+    published = Paper(
+        title="Final",
+        doi="https://doi.org/" + doi.lower(),
+        openalex_id="W1",
+        year=2024,
+        abstract="Complete",
+        citation_count=8,
+    )
+    for order in permutations([preprint, published]):
+        corpus = Corpus(list(order))
+        assert len(corpus) == 1
+        assert corpus.papers[0].title == "Final"
+        assert corpus.papers[0].citation_count == 8
+        assert corpus.get("doi:" + doi) is corpus.get("arxiv:2410.13310")
+        assert corpus.get("openalex:W1") is corpus.papers[0]
+        assert published.identifier_aliases == []
+        path = tmp_path / "merged.jsonl"
+        corpus.save(path)
+        restored = Corpus.load(path)
+        assert restored.papers == corpus.papers
+        restored.add(Paper(title="Draft", arxiv_id="2410.13310"))
+        assert len(restored) == 1
+        assert restored.remove("arxiv:2410.13310")
+        assert "doi:" + doi not in restored
+        assert "openalex:W1" not in restored
+        restored.add(preprint)
+        assert restored.drop_before_year(2025) == 0  # no date on the original draft
+
+
+def test_openalex_arxiv_doi_and_journal_versions_in_any_order(tmp_path: Path):
+    title = "On the Minimal Theory of Consciousness Implicit in Active Inference"
+    authors = [Author("Christopher J. Whyte"), Author("Anil K. Seth")]
+    preprint = Paper(title=title, authors=authors, year=2024, arxiv_id="2410.06633v2")
+    indexed = _parse_openalex_work(
+        {
+            "display_name": title,
+            "publication_year": 2024,
+            "doi": "https://doi.org/10.48550/arXiv.2410.06633",
+            "id": "https://openalex.org/W4403345329",
+            "authorships": [
+                {"author": {"display_name": name}}
+                for name in ["Christopher Whyte", "Seth, Anil K."]
+            ],
+            "cited_by_count": 9,
+        }
+    )
+    journal = Paper(
+        title="  " + title.lower().replace(" ", "  "),
+        authors=authors,
+        year=2025,
+        doi="10.1016/j.plrev.2025.11.002",
+        openalex_id="https://openalex.org/W4415828351",
+        venue="Physics of Life Reviews",
+        abstract="Published",
+        citation_count=5,
+    )
+    assert indexed.canonical_id == preprint.canonical_id == "arxiv:2410.06633"
+    for order in permutations([preprint, indexed, journal]):
+        corpus = Corpus(list(order))
+        assert len(corpus) == 2
+        assert corpus.get(journal.canonical_id) == journal
+        assert corpus.get("doi:10.48550/ARXIV.2410.06633") == indexed
+        assert corpus.get("openalex:https://openalex.org/W4403345329") == indexed
+        assert corpus.filter_by_year(2025).papers == [journal]
+        path = tmp_path / "versions.jsonl"
+        corpus.save(path)
+        assert Corpus.load(path).papers == corpus.papers
+        assert corpus.drop_before_year(2026) == 2
+        assert len(corpus) == 0
+        corpus.add(indexed)
+        assert corpus.papers == [indexed]
+
+
+def test_shared_identifiers_can_bridge_two_groups_without_reliance_on_title():
+    journal = Paper(title="Journal", doi="10.1000/work")
+    draft = Paper(title="Draft", arxiv_id="2410.06633")
+    bridge = _parse_openalex_work(
+        {
+            "display_name": "Indexed work",
+            "id": "https://openalex.org/W1",
+            "doi": "HTTP://DX.DOI.ORG/10.1000/WORK",
+            "locations": [
+                {"landing_page_url": "https://arxiv.org/abs/2410.06633v2"},
+                {"pdf_url": "https://arxiv.org/pdf/2410.06633.pdf?download=1"},
+                {"pdf_url": "https://other.example/arxiv.org/pdf/2410.12345.pdf"},
+            ],
+        }
+    )
+    assert bridge.arxiv_id == "2410.06633"
+    for order in permutations([journal, draft, bridge]):
+        corpus = Corpus(list(order[:2]))
+        corpus.merge(Corpus([order[2]]))
+        assert corpus.papers == [bridge]
+        assert corpus.get(draft.canonical_id) == bridge
+        assert corpus.get(journal.canonical_id) == bridge
+
+
+def test_openalex_ambiguous_or_non_arxiv_locations_are_not_identifiers():
+    work = {
+        "locations": [None, {"pdf_url": "https://arxiv.org.example/pdf/2410.01234.pdf"}],
+    }
+    assert _parse_openalex_work(work).arxiv_id is None
+    wrong = _parse_openalex_work({
+        "doi": "10.48550/arxiv.2410.06633",
+        "locations": [{"landing_page_url": "https://arxiv.org/abs/2410.01234"}],
+    })
+    assert wrong.identifiers == ("arxiv:2410.06633",)
+    assert wrong.arxiv_id is None
+    work["locations"] = [
+        {"landing_page_url": "https://arxiv.org/abs/2410.01234"},
+        {"pdf_url": "https://arxiv.org/pdf/2410.05555"},
+    ]
+    assert _parse_openalex_work(work).arxiv_id is None
+
+
+def test_same_title_is_insufficient_or_ambiguous_evidence(tmp_path: Path):
+    title = "Expected Free Energy-based Planning as Variational Inference"
+    draft = Paper(
+        title=title, authors=[Author("Alice Smith", orcid="one")], arxiv_id="2504.14898", year=2025
+    )
+    journal = replace(draft, arxiv_id=None, doi="10.1/published", venue="Journal")
+    other = replace(journal, doi="10.1/other")
+    pair = Corpus([draft, journal])
+    assert len(pair) == 2
+    path = tmp_path / "pair.jsonl"
+    pair.save(path)
+    restored = Corpus.load(path, require_current=True)
+    restored.add(other)
+    assert restored.papers == [draft, journal, other]
+    assert all(not p.identifier_aliases for p in restored.papers)
+    for order in permutations([draft, journal, other]):
+        corpus = Corpus(list(order))
+        assert len(corpus) == 3
+        assert corpus.get(other.canonical_id) == other
+    for separate in (
+        replace(draft, arxiv_id="2606.20658"),
+        replace(journal, arxiv_id="2606.20658"),
+        replace(journal, authors=[]),
+        replace(journal, authors=[Author("Bob Smith")]),
+        replace(journal, authors=[Author("Alice Smith", orcid="two")]),
+        replace(journal, year=None),
+        replace(journal, year=2028),
+        replace(journal, venue=None),
+        replace(journal, title=title + "?"),
+    ):
+        assert len(Corpus([draft, separate])) == 2
+    assert (
+        len(Corpus([replace(draft, title="Editorial"), replace(journal, title="Editorial")])) == 2
+    )
+    # A book and a journal article may share authors, title and publication year.
+    assert len(Corpus([journal, other])) == 2
+
+
+def test_conflicting_publication_dois_do_not_merge_via_shared_provider_id():
+    left = Paper(title="First", doi="10.1/left", s2_id="shared")
+    right = Paper(title="Second", doi="10.1/right", s2_id="shared")
+    corpus = Corpus([left, right])
+    assert len(corpus) == 2
+    assert corpus.get("s2:shared") is None
+    assert not corpus.remove("s2:shared")
+    assert corpus.remove(left.canonical_id)
+    assert corpus.get("s2:shared") == right
+
+
+def test_disagreeing_secondary_arxiv_ids_do_not_fuse_separate_submissions():
+    first = Paper(title="First", doi="10.1/work", arxiv_id="2504.14898", year=2025)
+    conflicting = Paper(title="Variant", doi="10.1/work", arxiv_id="2606.20658")
+    separate = Paper(title="Unrelated", arxiv_id="2606.20658")
+    for order in permutations((first, conflicting, separate)):
+        corpus = Corpus(list(order))
+        assert len(corpus) == 2
+        assert corpus.get(first.canonical_id) == replace(first, arxiv_id=None)
+        assert corpus.get("arxiv:2504.14898") is None
+        assert corpus.get(separate.canonical_id) == separate
+
+
+def test_year_removal_does_not_drop_an_eligible_newly_paired_paper():
+    draft = Paper(
+        title="A title shared by three works",
+        year=2023,
+        arxiv_id="2301.00001",
+        authors=[Author("A. Author")],
+    )
+    new = replace(draft, year=2024, arxiv_id=None, doi="10.1/new", venue="Journal")
+    old = replace(new, doi="10.1/old", year=2001)
+    corpus = Corpus([old, draft, new])
+    assert len(corpus) == 3
+    assert corpus.drop_before_year(2024) == 2
+    assert corpus.papers == [new]
+
+
+def test_late_provider_conflict_retracts_bridge_even_after_reload(tmp_path: Path):
+    preprint = Paper("Draft", arxiv_id="2301.12345", abstract="Source-specific abstract")
+    first = Paper("Journal", doi="10.1/first", arxiv_id="2301.12345", year=2024)
+    other = replace(first, doi="10.1/other", year=2025)
+    for order in permutations((preprint, first, other)):
+        path = tmp_path / "corpus.jsonl"
+        corpus = Corpus(list(order[:2]))
+        corpus.save(path)
+        restored = Corpus.load(path, require_current=True)
+        restored.add(order[2])
+        assert len(restored) == 3
+        assert restored.get(preprint.canonical_id) == preprint
+        assert restored.get(first.canonical_id) == first
+        assert restored.get(other.canonical_id) == other
+        restored.save(path)
+        assert len(Corpus.load(path, require_current=True)) == 3
+        assert restored.remove(other.canonical_id)
+        assert len(restored) == 1
+        restored.save(path)
+        assert len(Corpus.load(path, require_current=True)) == 1
+
+
+def test_metadata_tie_prefers_verified_publication_and_retains_sources(tmp_path: Path):
+    preprint = Paper(
+        "A", doi="10.48550/arxiv.2410.00001", year=2024, citation_count=9,
+        abstract="Preprint", openalex_id="W1",
+    )
+    journal = Paper(
+        "B", doi="10.1/publication", arxiv_id="2410.00001", year=2025,
+        citation_count=5, references=["openalex:W75"],
+    )
+    assert preprint.metadata_completeness == journal.metadata_completeness
+    path = tmp_path / "corpus.jsonl"
+    for order in permutations((preprint, journal)):
+        corpus = Corpus(list(order))
+        assert len(corpus) == 1
+        winner = corpus.papers[0]
+        assert (winner.year, winner.citation_count, winner.references) == (2025, 5, journal.references)
+        assert winner.abstract == preprint.abstract
+        assert winner.abstract_source_id == preprint.historical_id
+        corpus.filter_by_year(2025).save(path)
+        assert json.loads(path.read_text())["source_records"] == [journal.to_dict(), preprint.to_dict()]
+        assert Corpus.load(path, require_current=True).papers == [winner]
+
+
+def test_snapshot_keys_are_explicit_and_validate_their_sources(tmp_path: Path):
+    path = tmp_path / "corpus.jsonl"
+    old = Paper("Old Title", year=2012)
+    path.write_text("\n" + json.dumps(old.to_dict()) + "\n")
+    assert list(read_snapshot(path)) == [old.historical_id]
+    assert old.historical_id != old.canonical_id
+    path.write_text(path.read_text() * 2)
+    with pytest.raises(ValueError, match="Duplicate snapshot"):
+        read_snapshot(path)
+    path.write_text(json.dumps({"title": "Test", "identity_version": 3}))
+    with pytest.raises(ValueError, match="identity_version"):
+        read_snapshot(path)
+    path.write_text(json.dumps({"title": "Test", "identity_version": 2, "source_records": []}))
+    with pytest.raises(ValueError, match="Inconsistent source"):
+        Corpus.load(path)
+    path.write_text(json.dumps({"title": "Test", "identifier_aliases": ["doi:10.1/guess"]}))
+    with pytest.raises(ValueError, match="Unversioned merged rows"):
+        Corpus.load(path)
+    # A source list is not proof unless its observations actually reconcile.
+    paper = Paper("Published", doi="10.1/work", identifier_aliases=["arxiv:2410.06633"])
+    path.write_text(json.dumps({
+        **paper.to_dict(), "identity_version": 2,
+        "source_records": [
+            {"title": "Published", "doi": "10.1/work"},
+            {"title": "Published", "arxiv_id": "2410.06633"},
+        ],
+    }))
+    with pytest.raises(ValueError, match="Inconsistent source"):
+        read_snapshot(path)
+
+
+@pytest.mark.parametrize("location", [
+    "https://arxiv.org/pdf/1907.03876",
+    "http://export.arxiv.org/abs/1907.03876v2?download=1",
+    "https://www.arxiv.org/pdf/1907.03876v3.pdf#page=2",
+])
+def test_historical_openalex_url_reconciles_without_rewriting_observations(
+    tmp_path: Path, location: str,
+):
+    draft = Paper("Preprint", "Only abstract", arxiv_id="1907.03876", year=2019)
+    publication = Paper(
+        "Journal", doi="10.1/paper", openalex_id="W1", pdf_url=location,
+        year=2020, citation_count=6, references=["openalex:W2"],
+    )
+    old = tmp_path / "old.jsonl"
+    corrected = tmp_path / "new.jsonl"
+    for observations in permutations((draft, publication)):
+        original = "".join(json.dumps(p.to_dict()) + "\n" for p in observations)
+        old.write_text(original)
+        assert list(read_snapshot(old).values()) == list(observations)
+        assert read_snapshot(old)[publication.historical_id].arxiv_id is None
+        corpus = Corpus.load(old)
+        assert len(corpus) == 1
+        selected = corpus.get(draft.canonical_id)
+        assert selected == replace(
+            publication, abstract=draft.abstract, abstract_source_id=draft.historical_id,
+        )
+        assert corpus.get(publication.canonical_id) is selected
+        corpus.save(corrected)
+        assert old.read_text() == original
+        row = json.loads(corrected.read_text())
+        assert row["source_records"] == [publication.to_dict(), draft.to_dict()]
+        restored = Corpus.load(corrected, require_current=True)
+        restored.add(replace(publication, doi="10.1/other", openalex_id="W2"))
+        assert len(restored) == 3
+        assert restored.get(draft.canonical_id) == draft
+        assert restored.get(publication.canonical_id) == publication
+        assert not restored.get("doi:10.1/other").abstract
+
+
+def test_openalex_pdf_cannot_overrule_explicit_ids_or_a_location_conflict(tmp_path: Path):
+    draft = Paper("Draft", arxiv_id="2410.01234")
+    url = "https://arxiv.org/pdf/2410.01234.pdf"
+    ambiguous = _parse_openalex_work({
+        "id": "W1", "doi": "10.1/journal",
+        "best_oa_location": {"pdf_url": url},
+        "locations": [{"landing_page_url": "https://arxiv.org/abs/2410.05555"}],
+    })
+    assert ambiguous.pdf_url == url and ambiguous.arxiv_location_conflict
+    assert Paper.from_dict(ambiguous.to_dict()) == ambiguous
+    for other in (
+        ambiguous,
+        Paper("Direct", arxiv_id="2410.05555", openalex_id="W2", pdf_url=url),
+        Paper("DOI", doi="10.48550/arxiv.2410.05555", openalex_id="W3", pdf_url=url),
+        Paper("Unrelated", doi="10.1/else", pdf_url=url),
+        Paper("Lookalike", openalex_id="W4", pdf_url=url.replace(".org", ".org.example")),
+    ):
+        assert draft.canonical_id not in other.identifiers
+        path = tmp_path / "corpus.jsonl"
+        Corpus([draft, other]).save(path)
+        assert len(Corpus.load(path, require_current=True)) == 2
+    with pytest.raises(ValueError, match="boolean"):
+        Paper.from_dict({"title": "Bad", "arxiv_location_conflict": "false"})
+
+
+def test_disagreeing_urls_on_one_doi_remain_ambiguous_after_reload(tmp_path: Path):
+    left = Paper(
+        "First", doi="10.1/work", openalex_id="W1", pdf_url="https://arxiv.org/pdf/2301.00001",
+    )
+    right = replace(left, openalex_id="W2", pdf_url="https://arxiv.org/pdf/2301.00002")
+    for order in permutations((left, right)):
+        path = tmp_path / "corpus.jsonl"
+        Corpus(list(order)).save(path)
+        restored = Corpus.load(path, require_current=True)
+        assert len(restored) == 1
+        assert "arxiv" not in restored.papers[0].identifier_types
+        assert restored.get("arxiv:2301.00001") is None
+        assert restored.get("arxiv:2301.00002") is None
+
+
+@pytest.mark.parametrize("field", ["identifier_aliases", "abstract_source_id", "source_record_count"])
+def test_merged_snapshot_cannot_be_flattened_or_nested(tmp_path: Path, field: str):
+    publication = Paper("Final", doi="10.1/work", year=2024, arxiv_id="2301.00001", venue="J")
+    draft = Paper("Draft", "Evidence", arxiv_id="2301.00001", s2_id="S1")
+    corpus = Corpus([publication, draft])
+    path = tmp_path / "corpus.jsonl"
+    corpus.save(path)
+    row = json.loads(path.read_text())
+    assert row["source_record_count"] == 2 and row[field]
+    with pytest.raises(ValueError, match="Corpus.merge"):
+        Corpus(corpus.papers)
+    # Each signal alone is sufficient to require the original observations.
+    flattened = {**publication.to_dict(), "identity_version": 2, field: row[field]}
+    path.write_text(json.dumps(flattened))
+    for reader in (Corpus.load, read_snapshot):
+        with pytest.raises(ValueError, match="source_records"):
+            reader(path)
+    for nested in (
+        {**publication.to_dict(), field: row[field]},
+        {**publication.to_dict(), "source_records": row["source_records"]},
+        {**publication.to_dict(), "identity_version": 2},
+    ):
+        path.write_text(json.dumps({**row, "source_records": [nested, draft.to_dict()]}))
+        with pytest.raises(ValueError, match="Inconsistent source"):
+            Corpus.load(path)
+
+
+def test_duplicate_or_incomplete_observations_are_not_merge_evidence(tmp_path: Path):
+    original = Paper("One", doi="10.1/one").to_dict()
+    path = tmp_path / "corpus.jsonl"
+    for sources in ([original, original], [original, None], [original, {}], None, {"input": original}):
+        row = {**original, "identity_version": 2, "source_records": sources}
+        path.write_text(json.dumps(row))
+        with pytest.raises(ValueError, match="Inconsistent source"):
+            Corpus.load(path)
+    other = {**original, "title": "Two"}
+    for count in (1, 2.0, "2"):
+        path.write_text(json.dumps({
+            **original, "identity_version": 2, "source_record_count": count,
+            "source_records": [original, other],
+        }))
+        with pytest.raises(ValueError, match="Inconsistent source"):
+            Corpus.load(path)

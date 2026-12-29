@@ -20,8 +20,14 @@ def assess_corpus(corpus: Corpus) -> dict:
     oa_unknown = sum(1 for p in papers if p.is_open_access is None)
     has_pdf = sum(1 for p in papers if p.pdf_url)
 
+    identifiers: Counter[str] = Counter()
+    publisher_pdf_only = 0
     source_counter: Counter[str] = Counter()
     for paper in papers:
+        kinds = paper.identifier_types
+        identifiers.update(kinds)
+        if paper.pdf_url and "arxiv" not in kinds:
+            publisher_pdf_only += 1
         source_counter[paper.full_text_source or "none"] += 1
 
     domain_counter: Counter[str] = Counter()
@@ -56,18 +62,14 @@ def assess_corpus(corpus: Corpus) -> dict:
         "fulltext_source_breakdown": dict(source_counter.most_common()),
         "pdf_domain_breakdown": dict(domain_counter.most_common(20)),
         "identifier_coverage": {
-            "doi": sum(1 for p in papers if p.doi),
-            "arxiv_id": sum(1 for p in papers if p.arxiv_id),
-            "s2_id": sum(1 for p in papers if p.s2_id),
-            "openalex_id": sum(1 for p in papers if p.openalex_id),
+            "doi": identifiers["doi"],
+            "arxiv_id": identifiers["arxiv"],
+            "s2_id": identifiers["s2"],
+            "openalex_id": identifiers["openalex"],
         },
         "fulltext_format": {
-            "latex_source_and_pdf": sum(1 for p in papers if p.arxiv_id),
-            "publisher_pdf_only": sum(
-                1 for p in papers if p.pdf_url and not p.arxiv_id
-            ),
-            "no_fulltext_available": sum(
-                1 for p in papers if not p.pdf_url and not p.arxiv_id
-            ),
+            "latex_source_and_pdf": identifiers["arxiv"],
+            "publisher_pdf_only": publisher_pdf_only,
+            "no_fulltext_available": total - identifiers["arxiv"] - publisher_pdf_only,
         },
     }

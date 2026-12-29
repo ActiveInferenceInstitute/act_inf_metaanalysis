@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 import knowledge_graph.schema as _schema
+from config import KG_MIN_YEAR, PIPELINE_VERSION
 from config_loader import load_kg_config
 from knowledge_graph.extraction import extract_assertions
 from knowledge_graph.hypothesis import (
@@ -15,43 +17,26 @@ from knowledge_graph.hypothesis import (
     score_all_hypotheses,
     temporal_trend_with_counts,
 )
-from knowledge_graph.llm_extraction import LLMConfig
-from knowledge_graph.nanopublication import (
-    deserialize_nanopubs,
-    serialize_nanopubs_to_trig,
-)
+from knowledge_graph.llm_extraction import LLMConfig, read_extraction_checkpoint
+from knowledge_graph.nanopublication import serialize_nanopubs_to_trig
 from knowledge_graph.provenance import write_provenance_summary
 from knowledge_graph.sensitivity import write_sensitivity_analysis
 from literature.corpus import Corpus
 
 
-def _run_llm_extraction(papers, args, nanopub_path, kg_cfg, logger):
-    llm_config = LLMConfig(
+def _extraction_config(args: argparse.Namespace, nanopub_path: Path, kg_cfg: dict) -> LLMConfig:
+    return replace(
+        LLMConfig.from_settings(kg_cfg),
         base_url=args.llm_url,
         model=args.llm_model,
         nanopub_path=str(nanopub_path),
         checkpoint_interval=args.checkpoint_interval,
         max_papers=args.max_papers,
-        temperature=kg_cfg.get("llm_temperature") or 0.1,
-        max_tokens=kg_cfg.get("llm_max_tokens") or 2048,
-        timeout_seconds=kg_cfg.get("llm_timeout") or 120,
-        max_retries=kg_cfg.get("llm_max_retries") or 3,
-        min_confidence=kg_cfg.get("llm_min_confidence") or 0.6,
         worker_urls=(
             ()
             if getattr(args, "_llm_url_cli", False)
             else tuple(kg_cfg.get("worker_urls") or ())
         ),
-    )
-    logger.info(
-        "Extracting assertions via LLM (model=%s, checkpoint_interval=%d)...",
-        llm_config.model,
-        llm_config.checkpoint_interval,
-    )
-    return extract_assertions(
-        papers,
-        llm_config=llm_config,
-        pipeline_version=kg_cfg.get("pipeline_version"),
     )
 
 
@@ -88,25 +73,23 @@ def run_knowledge_graph_pipeline(args: argparse.Namespace, *, project_root: Path
     data_dir = output_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    from config import KG_MIN_YEAR
-
-    corpus = Corpus.load(Path(args.corpus))
+    # Check snapshot identity before --clear-assertions can delete a checkpoint.
+    corpus = Corpus.for_analysis(Path(args.corpus), data_dir)
     papers = [p for p in corpus.papers if p.year is None or p.year >= KG_MIN_YEAR]
     logger.info("Loaded %d papers (filtered >= %d)", len(papers), KG_MIN_YEAR)
 
     nanopub_path = data_dir / "nanopublications.jsonl"
-    stale_checkpoint = output_dir / "llm_checkpoint.jsonl"
-    if stale_checkpoint.exists():
-        stale_checkpoint.unlink()
-
+    state_path = data_dir / "extraction_state.json"
+    config = _extraction_config(args, nanopub_path, kg_cfg)
+    pipeline_version = kg_cfg.get("pipeline_version") or PIPELINE_VERSION
     if args.clear_assertions:
-        for path in (nanopub_path, data_dir / "extraction_state.json", data_dir / "extraction_coverage.json"):
+        read_extraction_checkpoint(papers, config, pipeline_version, clearing=True)
+        for path in (nanopub_path, state_path, data_dir / "extraction_coverage.json"):
             path.unlink(missing_ok=True)
 
     # The extraction owner admits both assertion-backed and zero-assertion
     # completion, validates provenance, and avoids HTTP for covered papers.
-    assertions = _run_llm_extraction(papers, args, nanopub_path, kg_cfg, logger)
-    all_nanopubs = deserialize_nanopubs(nanopub_path)
+    extract_assertions(papers, llm_config=config, pipeline_version=pipeline_version)
 
     coverage_path = data_dir / "extraction_coverage.json"
     if coverage_path.exists():
@@ -120,6 +103,12 @@ def run_knowledge_graph_pipeline(args: argparse.Namespace, *, project_root: Path
             )
     else:
         raise RuntimeError("Missing extraction_coverage.json after LLM extraction")
+
+    # Score precisely the durable, input-verified records exported to TriG.
+    checkpoint = read_extraction_checkpoint(papers, config, pipeline_version, require_complete=True)
+    all_nanopubs = checkpoint.records
+    assertions = [record.assertion for record in all_nanopubs]
+    (output_dir / "llm_checkpoint.jsonl").unlink(missing_ok=True)
 
     print(str(nanopub_path))
     trig_path = nanopub_path.with_suffix(".trig")

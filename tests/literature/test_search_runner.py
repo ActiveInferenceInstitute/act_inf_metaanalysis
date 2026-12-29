@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import pytest
 import requests
 from pathlib import Path
 
 from pytest_httpserver import HTTPServer
 
-from literature.corpus import Corpus
+from literature.corpus import Corpus, read_snapshot
 from literature.models import Paper
-from literature.search_runner import apply_relevance_filter, run_literature_search, search_source
+from literature.search_runner import (
+    apply_relevance_filter, rebuild_snapshot, run_literature_search, search_source,
+)
 from literature.semantic_scholar import SemanticScholarRateLimitError
 
 
@@ -290,3 +295,113 @@ def test_run_literature_search_uses_defaults_without_manuscript_config(
         config=None,
     )
     run_literature_search(args, project_root=tmp_path)
+
+
+def test_offline_resume_is_read_only_and_rebuild_is_independent(tmp_path: Path):
+    output = tmp_path / "output"
+    data = output / "data"
+    reports = output / "reports"
+    data.mkdir(parents=True)
+    reports.mkdir()
+    raw = [
+        Paper(title="Draft", arxiv_id="2410.06633"),
+        Paper(title="Indexed", doi="10.48550/ArXiv.2410.06633", openalex_id="W1"),
+    ]
+    (data / "corpus.jsonl").write_text(
+        "".join(json.dumps(p.to_dict()) + "\n" for p in raw), encoding="utf-8"
+    )
+    failure = {"source": "Semantic Scholar", "success": False}
+    prior = {
+        "total_unique_papers": 2, "events": [failure],
+        "latest_source_status": {"Semantic Scholar": failure}, "failed_events": 1,
+    }
+    report = reports / "search_provenance.json"
+    report.write_text(json.dumps(prior), encoding="utf-8")
+    (data / "nanopublications.jsonl").write_text("prior extraction")
+    original = {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
+    args = argparse.Namespace(
+        query="active inference",
+        max_results=10,
+        output_dir=str(output),
+        skip_arxiv=True,
+        skip_s2=True,
+        skip_openalex=True,
+        resume=True,
+        clear_corpus=False,
+        start_year=None,
+        config=None,
+    )
+    original_path = run_literature_search(args, project_root=tmp_path)
+    assert len(read_snapshot(original_path)) == 2
+    assert {p: p.read_bytes() for p in original} == original
+    args.force_search = True
+    with pytest.raises(ValueError, match="--rebuild-from"):
+        run_literature_search(args, project_root=tmp_path)
+    args.rebuild_from = output
+    with pytest.raises(ValueError, match="cannot be combined"):
+        run_literature_search(args, project_root=tmp_path)
+    args.force_search = False
+    with pytest.raises(ValueError, match="separate"):
+        run_literature_search(args, project_root=tmp_path)
+    with pytest.raises(ValueError, match="separate"):
+        rebuild_snapshot(output, output / "nested")
+    corrected = tmp_path / "corrected"
+    args.output_dir = str(corrected)
+    args.skip_arxiv = args.skip_s2 = args.skip_openalex = False
+    path = run_literature_search(args, project_root=tmp_path)
+    assert len(Corpus.load(path, require_current=True)) == 1
+    assert list(read_snapshot(path)) == ["arxiv:2410.06633"]
+    assert not (path.parent / "nanopublications.jsonl").exists()
+    rebuilt = json.loads((corrected / "reports" / report.name).read_text())
+    assert rebuilt.pop("reconciliation") == {
+        "source_total_unique_papers": 2,
+        "corpus_sha256": hashlib.sha256(original[original_path]).hexdigest(),
+        "search_provenance_sha256": hashlib.sha256(original[report]).hexdigest(),
+        "min_year": None,
+    }
+    assert rebuilt == {**prior, "total_unique_papers": 1}
+    with pytest.raises(ValueError, match="empty"):
+        rebuild_snapshot(output, corrected)
+    args.rebuild_from = None
+    args.force_search = True
+    args.skip_arxiv = args.skip_s2 = args.skip_openalex = True
+    run_literature_search(args, project_root=tmp_path)
+    refreshed = json.loads((corrected / "reports" / report.name).read_text())
+    assert refreshed["latest_source_status"] == prior["latest_source_status"]
+    assert refreshed["failed_events"] == 1
+    assert refreshed["reconciliation"]["source_total_unique_papers"] == 2
+    assert {p: p.read_bytes() for p in original} == original
+
+
+def test_rebuild_refuses_missing_or_invalid_provenance_and_empty_selection(tmp_path: Path):
+    source, target = tmp_path / "source", tmp_path / "candidate"
+    Corpus([Paper("Old", year=1999)]).save(source / "data" / "corpus.jsonl")
+    with pytest.raises(FileNotFoundError):
+        rebuild_snapshot(source, target)
+    report = source / "reports" / "search_provenance.json"
+    report.parent.mkdir()
+    report.write_text("[]")
+    with pytest.raises(ValueError, match="provenance"):
+        rebuild_snapshot(source, target)
+    report.write_text("{}")
+    with pytest.raises(ValueError, match="No papers"):
+        rebuild_snapshot(source, target, min_year=2000)
+    assert not target.exists()
+
+
+def test_bridge_source_counts_are_bounded_even_when_corpus_shrinks():
+    corpus = Corpus(
+        [Paper(title="Journal", doi="10.1/one"), Paper(title="Draft", arxiv_id="2410.06633")]
+    )
+
+    def bridge_search(_query: str, max_results: int) -> list[Paper]:
+        return [Paper(title="Both", doi="10.1/one", arxiv_id="2410.06633")]
+
+    events: list[dict[str, object]] = []
+    search_source(
+        "Bridge", bridge_search, "query", 1, corpus, __import__("logging").getLogger("test"), events
+    )
+    assert len(corpus) == 1
+    assert events[0]["new"] == 0
+    assert events[0]["duplicates"] == 1
+    assert events[0]["net_corpus_change"] == -1

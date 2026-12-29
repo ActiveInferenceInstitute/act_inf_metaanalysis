@@ -446,3 +446,75 @@ class TestResolveCitations:
         index = build_reference_index([p1])
         citations = resolve_citations([p1], index, logging.getLogger("test"))
         assert len(citations) == 0
+
+
+def test_merged_reference_aliases_resolve_and_do_not_create_self_edges():
+    from literature.corpus import Corpus
+
+    preprint = Paper(
+        title="Draft",
+        doi="10.48550/arXiv.2410.06633",
+        openalex_id="https://openalex.org/W111",
+    )
+    published = Paper(
+        title="Journal",
+        doi="https://doi.org/10.1000/Final",
+        arxiv_id="2410.06633",
+        openalex_id="https://openalex.org/W222",
+        references=["doi:10.48550/arxiv.2410.06633", "openalex:W111"],
+    )
+    papers = Corpus([preprint, published]).papers
+    index = build_reference_index(papers)
+    target = "doi:10.1000/final"
+    assert index["10.1000/final"] == index["arxiv:2410.06633"] == target
+    assert index["openalex:W111"] == index["openalex:W222"] == target
+    assert index["doi:10.48550/arxiv.2410.06633"] == target
+    logger = logging.getLogger("test")
+    assert resolve_citations(papers, index, logger) == []
+    for ref in (
+        "doi:10.1000/FINAL",
+        " https://dx.doi.org/10.1000/Final ",
+        "10.48550/ARXIV.2410.06633v2",
+        "arXiv:2410.06633v1",
+        "https://arxiv.org/abs/2410.06633",
+        "openalex:W111",
+    ):
+        citing = Paper(title="Citing", doi="10.1/other", references=[ref])
+        assert resolve_citations([citing], index, logger) == [
+            Citation(source_id=citing.canonical_id, target_id=target)
+        ]
+
+
+def test_shared_alias_cannot_assign_an_arbitrary_citation():
+    papers = [
+        Paper(title="A", doi="10.1/a", s2_id="shared"),
+        Paper(title="B", doi="10.1/b", s2_id="shared"),
+    ]
+    for order in (papers, list(reversed(papers))):
+        index = build_reference_index(order)
+        assert "s2:shared" not in index and "shared" not in index
+        assert index["doi:10.1/a"] == "doi:10.1/a"
+
+
+def test_ambiguous_or_mistyped_reference_cannot_use_a_raw_spelling_to_escape_conflict():
+    records = [
+        Paper("A", doi="10.1/a", arxiv_id="2410.12345v2"),
+        Paper("B", doi="10.1/b", arxiv_id="2410.12345"),
+        Paper("C", openalex_id="W22"),
+    ]
+    index = build_reference_index(records)
+    assert "arxiv:2410.12345v2" not in index
+    assert "10.48550/arxiv.2410.12345" not in index
+    source = Paper("Citing", doi="10.1/c", references=["arxiv:2410.12345v2", "s2:W22"])
+    assert resolve_citations([source], index, logging.getLogger("test")) == []
+
+
+def test_bare_preprint_has_no_assigned_doi_but_accepts_an_observed_doi_reference():
+    paper = Paper("A", arxiv_id="2410.06633")
+    index = build_reference_index([paper])
+    doi = "10.48550/arxiv.2410.06633"
+    assert doi not in index and f"doi:{doi}" not in index
+    source = Paper("Other", doi="10.1/other", references=[doi])
+    assert resolve_citations([source], index, logging.getLogger("test")) == [
+        Citation(source_id=source.canonical_id, target_id=paper.canonical_id)
+    ]

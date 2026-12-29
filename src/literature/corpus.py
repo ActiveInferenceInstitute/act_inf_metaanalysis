@@ -9,134 +9,248 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
-from .models import Paper
+from .models import Paper, arxiv_from_url, normalize_doi, normalize_identifier
 
 logger = logging.getLogger(__name__)
 
 
-class Corpus:
-    """Manages a collection of Paper objects with dedup, merge, and persistence.
+def _source_order(paper: Paper) -> tuple[int, bool, bool, str, str]:
+    """Rank actual observations only. Aliases must never improve a source's rank."""
+    publication = bool(paper.doi and normalize_identifier(paper.doi).startswith("doi:"))
+    return (
+        -paper.metadata_completeness,
+        not publication,
+        not bool(paper.abstract),
+        paper.title.casefold(),
+        json.dumps(paper.to_dict(), sort_keys=True, ensure_ascii=False),
+    )
 
-    Papers are stored internally keyed by their canonical_id, ensuring
-    uniqueness. When a paper with an existing canonical_id is added,
-    the version with more metadata wins.
 
-    Attributes:
-        _papers: Internal dictionary mapping canonical_id to Paper.
+def _combine(records: list[Paper]) -> Paper:
+    """Keep a deterministic source's metadata and retain the other verified keys."""
+    if len(records) == 1:
+        return records[0]
+    winner = min(records, key=_source_order)
+    if not winner.abstract:
+        donor = min((r for r in records if r.abstract), key=_source_order, default=None)
+        if donor is not None:
+            winner = replace(winner, abstract=donor.abstract, abstract_source_id=donor.historical_id)
+    keys = {key for record in records for key in record.identifiers}
+    # A repeated publication DOI may disagree on its secondary preprint.
+    # The source rows retain both claims, but neither is a safe lookup key.
+    if sum(key.startswith("arxiv:") for key in keys) > 1:
+        keys = {key for key in keys if not key.startswith("arxiv:")}
+        winner = replace(
+            winner, arxiv_id=None, identifier_aliases=[],
+            arxiv_location_conflict=winner.arxiv_location_conflict
+            or bool(winner.openalex_id and arxiv_from_url(winner.pdf_url)),
+        )
+    aliases = keys - set(winner.identifiers)
+    # An arXiv DOI normalizes to the submission key, but a provider may
+    # actually have supplied a DOI spelling that citation callers look up.
+    # Preserve observed DOIs only. Never derive a DOI from an arXiv ID.
+    for source in records:
+        if source.doi and source.doi != winner.doi:
+            key = normalize_identifier(source.doi)
+            if key.startswith("arxiv:") and key in keys:
+                aliases.add(f"doi:{normalize_doi(source.doi)}")
+    if not aliases:
+        return winner
+    return replace(winner, identifier_aliases=sorted(aliases | set(winner.identifier_aliases)))
+
+
+def _keys(record: Paper) -> tuple[str, ...]:
+    return record.identifiers or (record.canonical_id,)
+
+
+def _snapshot_rows(path: Path) -> Iterator[tuple[str, Paper, list[Paper]]]:
+    """Read the recorded identity and the underlying provider observations."""
+    merge_fields = {"identifier_aliases", "abstract_source_id", "source_record_count"}
+    derived_fields = merge_fields | {"identity_version", "source_records"}
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ValueError("A corpus row must be a JSON object")
+            paper = Paper.from_dict(row)
+            version = row.get("identity_version", 1)
+            if type(version) is not int or version not in (1, 2):
+                raise ValueError(f"Unsupported corpus identity_version: {version}")
+            if version == 1 and merge_fields.intersection(row):
+                raise ValueError("Unversioned merged rows lack verifiable source observations")
+            key = paper.historical_id if version == 1 else paper.canonical_id
+            if "source_records" in row:
+                raw = row["source_records"]
+                if (
+                    version != 2 or not isinstance(raw, list) or len(raw) < 2
+                    or type(row.get("source_record_count", len(raw))) is not int
+                    or row.get("source_record_count", len(raw)) != len(raw)
+                    or any(
+                        not isinstance(item, dict) or "title" not in item
+                        or derived_fields.intersection(item)
+                        for item in raw
+                    )
+                ):
+                    raise ValueError(f"Inconsistent source records for {key}")
+                sources = [Paper.from_dict(source) for source in raw]
+                rebuilt = Corpus(sources)
+                if rebuilt.papers != [paper] or len(rebuilt._sources[key]) != len(sources):
+                    raise ValueError(f"Inconsistent source records for {key}")
+            else:
+                if merge_fields.intersection(row):
+                    raise ValueError(f"Merged row {key} requires original source_records")
+                sources = [paper]
+            yield key, paper, sources
+
+
+def read_snapshot(path: Path) -> dict[str, Paper]:
+    """Index the exact rows used by a publication, without normalizing their keys.
+
+    Unversioned snapshots use the original spelling and title-hash algorithm.
+    The returned keys, not the current Paper.canonical_id, identify the historical
+    evidence. A duplicate key cannot safely identify a publication row.
     """
+    rows: dict[str, Paper] = {}
+    for key, paper, _ in _snapshot_rows(path):
+        if key in rows:
+            raise ValueError(f"Duplicate snapshot paper ID: {key}")
+        rows[key] = paper
+    return rows
+
+
+class Corpus:
+    """Reconcile provider IDs for new analyses. Titles never link identified works."""
 
     def __init__(self, papers: Optional[list[Paper]] = None) -> None:
-        """Initialize corpus, optionally with an initial list of papers.
-
-        Args:
-            papers: Optional list of Paper objects to seed the corpus.
-        """
         self._papers: dict[str, Paper] = {}
-        if papers:
-            for p in papers:
-                self.add(p)
+        self._sources: dict[str, list[Paper]] = {}
+        self._by_id: dict[str, set[str]] = defaultdict(set)
+        for paper in papers or []:
+            self.add(paper)
+
+    def _discard(self, cid: str) -> None:
+        del self._papers[cid]
+        for key in {key for source in self._sources.pop(cid) for key in _keys(source)}:
+            self._by_id[key].remove(cid)
+            if not self._by_id[key]:
+                del self._by_id[key]
+
+    def _store(self, records: list[Paper]) -> None:
+        paper = _combine(records)
+        cid = paper.canonical_id
+        self._papers[cid] = paper
+        self._sources[cid] = records
+        for source in records:
+            for key in _keys(source):
+                self._by_id[key].add(cid)
 
     def add(self, paper: Paper) -> None:
-        """Add a paper to the corpus, merging with existing if same canonical_id.
+        """Re-evaluate only the connected component touched by this observation.
 
-        When a paper with the same canonical_id already exists, the version
-        with higher metadata_completeness is kept.
-
-        Args:
-            paper: Paper object to add or merge.
+        A late conflict can retract a bridge, even after save and reload. In an
+        ambiguous component only identical primary keys are safe to combine.
         """
-        cid = paper.canonical_id
-        if cid in self._papers:
-            existing = self._papers[cid]
-            if paper.metadata_completeness > existing.metadata_completeness:
-                self._papers[cid] = paper
-                logger.debug("Corpus.add: updated %s (better metadata)", cid)
-            else:
-                logger.debug("Corpus.add: kept existing %s", cid)
+        if paper.identifier_aliases or paper.abstract_source_id is not None:
+            raise ValueError("Use Corpus.merge to preserve original source_records")
+        keys = set(_keys(paper))
+        pending = list(keys)
+        owners: set[str] = set()
+        while pending:
+            for cid in self._by_id.get(pending.pop(), ()):
+                if cid in owners:
+                    continue
+                owners.add(cid)
+                for source in self._sources[cid]:
+                    for key in _keys(source):
+                        if key not in keys:
+                            pending.append(key)
+                            keys.add(key)
+        if not owners:
+            self._store([paper])
+            return
+        records = [source for cid in sorted(owners) for source in self._sources[cid]]
+        if paper in records:
+            return
+        records.append(paper)
+        records.sort(key=_source_order)
+        for cid in owners:
+            self._discard(cid)
+        if any(sum(k.startswith(kind) for k in keys) > 1 for kind in ("doi:", "arxiv:")):
+            groups: dict[str, list[Paper]] = defaultdict(list)
+            for source in records:
+                groups[source.canonical_id].append(source)
+            for group in groups.values():
+                self._store(group)
         else:
-            self._papers[cid] = paper
-            logger.debug("Corpus.add: new paper %s", cid)
+            self._store(records)
 
     def merge(self, other: Corpus) -> None:
-        """Merge another corpus into this one.
-
-        Each paper from the other corpus is added via the standard
-        add() method, so deduplication and merge logic apply.
-
-        Args:
-            other: Another Corpus instance to merge in.
-        """
-        for paper in other.papers:
-            self.add(paper)
+        """Import observations, retaining the ability to retract ambiguous bridges."""
+        for sources in list(other._sources.values()):
+            for source in sources:
+                self.add(source)
 
     @property
     def papers(self) -> list[Paper]:
-        """Return all papers as a list.
-
-        Returns:
-            List of all Paper objects in the corpus.
-        """
         return list(self._papers.values())
 
     def get(self, canonical_id: str) -> Optional[Paper]:
-        """Retrieve a paper by its canonical ID.
-
-        Args:
-            canonical_id: The canonical identifier string.
-
-        Returns:
-            Paper if found, None otherwise.
-        """
-        return self._papers.get(canonical_id)
+        """Look up a canonical ID or an unambiguous normalized alias."""
+        key = normalize_identifier(canonical_id)
+        if key in self._papers:
+            return self._papers[key]
+        owners = self._by_id.get(key)
+        if not owners or len(owners) != 1:
+            return None
+        paper = self._papers[next(iter(owners))]
+        return paper if key in paper.identifiers else None
 
     def __len__(self) -> int:
-        """Return the number of papers in the corpus."""
         return len(self._papers)
 
     def __contains__(self, canonical_id: str) -> bool:
-        """Return True if a paper with *canonical_id* is in the corpus."""
-        return canonical_id in self._papers
+        return self.get(canonical_id) is not None
 
     def remove(self, canonical_id: str) -> bool:
-        """Remove a paper by its canonical ID.
+        """Remove the selected work, including its provider observations."""
+        paper = self.get(canonical_id)
+        if paper is None:
+            return False
+        self._remove_groups({paper.canonical_id})
+        return True
 
-        Args:
-            canonical_id: The canonical identifier of the paper to remove.
-
-        Returns:
-            True if a paper was removed, False if not found.
-        """
-        if canonical_id in self._papers:
-            del self._papers[canonical_id]
-            return True
-        return False
+    def _remove_groups(self, cids: set[str]) -> None:
+        # Removing a conflicting owner may make a previously ambiguous bridge
+        # safe. Revisit the surviving neighbors before writing the next snapshot.
+        neighbors = {
+            owner for cid in cids for source in self._sources[cid]
+            for key in _keys(source) for owner in self._by_id[key]
+        } - cids
+        survivors = [row for cid in sorted(neighbors) for row in self._sources[cid]]
+        for cid in cids | neighbors:
+            self._discard(cid)
+        for source in survivors:
+            self.add(source)
 
     def drop_before_year(self, start_year: int) -> int:
-        """Remove papers published before *start_year* (in-place).
-
-        Papers with ``year=None`` are kept (unknown date).
-
-        Returns:
-            Number of papers removed.
-        """
-        to_remove = [
-            cid
-            for cid, paper in self._papers.items()
+        """Remove papers published before start_year, retaining unknown years."""
+        to_remove = {
+            cid for cid, paper in self._papers.items()
             if paper.year is not None and paper.year < start_year
-        ]
-        for cid in to_remove:
-            del self._papers[cid]
-        if to_remove:
-            logger.info(
-                "Dropped %d papers published before %d (%d remain)",
-                len(to_remove),
-                start_year,
-                len(self._papers),
-            )
+        }
+        self._remove_groups(to_remove)
         return len(to_remove)
+
+    def _subset(self, papers: list[Paper]) -> Corpus:
+        return Corpus([source for p in papers for source in self._sources[p.canonical_id]])
 
     def filter_by_year(
         self, start: Optional[int] = None, end: Optional[int] = None
@@ -154,7 +268,7 @@ class Corpus:
         if start is not None and end is not None and start > end:
             raise ValueError(f"filter_by_year: start={start} > end={end}")
         filtered: list[Paper] = []
-        for paper in self._papers.values():
+        for paper in self.papers:
             if paper.year is None:
                 continue
             if start is not None and paper.year < start:
@@ -162,7 +276,7 @@ class Corpus:
             if end is not None and paper.year > end:
                 continue
             filtered.append(paper)
-        return Corpus(filtered)
+        return self._subset(filtered)
 
     def filter_by_subfield(self, subfield: str) -> Corpus:
         """Filter papers by Active Inference domain classification.
@@ -180,47 +294,53 @@ class Corpus:
         from analysis.subfield_classifier import classify_paper
 
         filtered: list[Paper] = []
-        for paper in self._papers.values():
+        for paper in self.papers:
             classification = classify_paper(paper)
             if classification == subfield:
                 filtered.append(paper)
-        return Corpus(filtered)
+        return self._subset(filtered)
 
     def save(self, path: Path) -> None:
-        """Save corpus as a JSONL file (one JSON object per line).
-
-        Args:
-            path: File path to write the JSONL data to.
-        """
+        """Persist one row per work. Merged rows retain their source observations."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            for paper in self._papers.values():
-                f.write(json.dumps(paper.to_dict(), ensure_ascii=False) + "\n")
-        logger.info("Saved %d papers to %s", len(self._papers), path)
+        with path.open("w", encoding="utf-8") as handle:
+            for cid, paper in self._papers.items():
+                row = {**paper.to_dict(), "identity_version": 2}
+                if len(self._sources[cid]) > 1:
+                    row["source_record_count"] = len(self._sources[cid])
+                    row["source_records"] = [source.to_dict() for source in self._sources[cid]]
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        logger.info("Saved %d papers to %s", len(self), path)
 
     @classmethod
-    def load(cls, path: Path, *, min_year: Optional[int] = None) -> Corpus:
-        """Load corpus from a JSONL file.
-
-        Args:
-            path: File path to read JSONL data from.
-            min_year: When set, drop papers with ``year < min_year`` after load.
-
-        Returns:
-            Corpus instance populated with papers from the file.
-
-        Raises:
-            FileNotFoundError: If the path does not exist.
-        """
-        papers: list[Paper] = []
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    data = json.loads(line)
-                    papers.append(Paper.from_dict(data))
-        corpus = cls(papers)
+    def load(
+        cls, path: Path, *, min_year: Optional[int] = None, require_current: bool = False
+    ) -> Corpus:
+        """Reconcile an input in memory. Writers must require a consistent snapshot."""
+        corpus = cls()
+        recorded = []
+        for key, paper, sources in _snapshot_rows(path):
+            if require_current:
+                recorded.append((key, paper))
+            for source in sources:
+                corpus.add(source)
+        if require_current and (
+            len(recorded) != len(corpus)
+            or any(corpus._papers.get(key) != paper for key, paper in recorded)
+        ):
+            raise ValueError(
+                "Corpus identities have changed. Preserve the original output and use "
+                "Stage 01 --rebuild-from with a separate --output-dir."
+            )
         if min_year is not None:
             corpus.drop_before_year(min_year)
         logger.info("Loaded %d papers from %s", len(corpus), path)
         return corpus
+
+    @classmethod
+    def for_analysis(cls, path: Path, data_dir: Path) -> Corpus:
+        """Refuse to mix a supplied corpus with a different output snapshot."""
+        existing = data_dir / "corpus.jsonl"
+        if existing.exists() and not existing.samefile(path):
+            raise ValueError("Output already contains a different corpus. Use a separate --output-dir.")
+        return cls.load(path, require_current=True)

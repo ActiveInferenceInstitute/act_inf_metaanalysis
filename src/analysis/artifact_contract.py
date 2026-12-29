@@ -12,10 +12,21 @@ from typing import Any
 
 import networkx as nx
 
-from config_loader import load_analysis_config
-from knowledge_graph.hypothesis import score_hypothesis
+from config import PIPELINE_VERSION
+from config_loader import load_analysis_config, load_kg_config
+from knowledge_graph.hypothesis import load_hypotheses_from_config, score_hypothesis
+from knowledge_graph.llm_config import LLMConfig
+from knowledge_graph.llm_extraction import (
+    COMPLETION_LEDGER_VERSION,
+    extraction_input_hashes,
+    has_current_ledger_version,
+    validate_extraction_inputs,
+)
+from knowledge_graph.llm_prompts import hypothesis_dicts, prompt_version
 from knowledge_graph.nanopublication import deserialize_nanopubs
 from knowledge_graph.provenance import summarize_provenance
+from literature.corpus import Corpus
+from literature.fulltext_assessment import assess_corpus
 from literature.models import Paper
 from manuscript.variables import TOKEN_RE, collect_manuscript_tokens, compute_variables
 from analysis.release_package import validate_rdf_package
@@ -34,6 +45,48 @@ def _file_metadata(path: Path) -> dict[str, int | str]:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return {"sha256": digest.hexdigest(), "size_bytes": path.stat().st_size}
+
+
+def _validate_completion(
+    state: dict[str, Any],
+    coverage: dict[str, Any],
+    eligible: set[str],
+    asserted: set[str] | None,
+    errors: list[str],
+) -> None:
+    """A count-only receipt cannot establish which papers returned zero assertions."""
+    if state.get("status") != "complete":
+        errors.append(f"extraction state is not complete: {state.get('status')}")
+    for field in ("run_id", "model_id", "prompt_version", "pipeline_version"):
+        if coverage and state.get(field) != coverage.get(field):
+            errors.append(f"extraction state disagrees with coverage: {field}")
+    if not has_current_ledger_version(state):
+        errors.append(f"extraction state needs a version {COMPLETION_LEDGER_VERSION} completion ledger")
+    if type(state.get("assertions")) is not int or state["assertions"] != coverage.get("assertions"):
+        errors.append("extraction state disagrees with coverage: assertions")
+
+    def ids(field: str) -> set[str]:
+        values = state.get(field)
+        if not isinstance(values, list) or any(
+            not isinstance(value, str) or not value.strip() for value in values
+        ):
+            errors.append(f"invalid completion ledger field: {field}")
+            return set()
+        keys = set(values)
+        if len(keys) != len(values):
+            errors.append(f"duplicate completion ledger IDs: {field}")
+        if keys - eligible:
+            errors.append(f"completion ledger IDs absent from the eligible corpus: {field}")
+        return keys
+
+    processed = ids("processed_paper_ids")
+    zero = ids("zero_assertion_paper_ids")
+    if processed != eligible or len(processed) != coverage.get("processed_papers"):
+        errors.append("completed paper IDs do not cover exactly the eligible corpus")
+    if not zero <= processed:
+        errors.append("zero-assertion IDs are missing from completed paper IDs")
+    if asserted is not None and (zero & asserted or processed != asserted | zero):
+        errors.append("completion ledger outcomes disagree with persisted assertions")
 
 
 def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
@@ -111,13 +164,25 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
 
     paper_years: dict[str, int | None] = {}
     corpus_reference_count = 0
+    reconciled = Corpus()
     for row in corpus_rows:
         try:
             paper = Paper.from_dict(row)
             paper_years[paper.canonical_id] = paper.year
             corpus_reference_count += len(paper.references or [])
-        except (KeyError, TypeError, ValueError) as exc:
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
             errors.append(f"invalid corpus record: {exc}")
+    if corpus_path.exists():
+        try:
+            reconciled = Corpus.load(corpus_path, require_current=True)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            if len(paper_years) < len(corpus_rows):
+                errors.append("corpus contains duplicate or invalid paper records")
+            else:
+                errors.append(f"invalid corpus snapshot: {exc}")
+    current_ids = {paper.canonical_id for paper in reconciled.papers}
+    eligible_by_id = {paper.canonical_id: paper for paper in reconciled.papers if paper.abstract}
+    eligible_ids = set(eligible_by_id)
 
     if coverage:
         if coverage.get("total_papers") != len(corpus_rows):
@@ -128,6 +193,8 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
         unprocessed = int(coverage.get("unprocessed_papers", 0))
         if eligible < 0 or eligible > len(corpus_rows):
             errors.append("extraction eligible-paper count is outside corpus bounds")
+        if eligible != len(eligible_ids):
+            errors.append("extraction eligible-paper count disagrees with corpus abstracts")
         if processed + failed + unprocessed != eligible:
             errors.append("extraction coverage statuses do not equal eligible papers")
 
@@ -186,6 +253,10 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
             values = fulltext.get(group, {})
             if sum(int(count) for count in values.values()) != len(corpus_rows):
                 errors.append(f"full-text {group} totals do not equal corpus size")
+        expected_fulltext = assess_corpus(reconciled)
+        for group in ("identifier_coverage", "fulltext_format"):
+            if fulltext.get(group) != expected_fulltext[group]:
+                errors.append(f"full-text {group} disagrees with reconciled identifiers")
 
     if (data_dir / "citation_network.json").exists() and corpus_rows:
         citation = _load(data_dir / "citation_network.json")
@@ -197,6 +268,8 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
         if graph_path.exists():
             try:
                 graph = nx.read_gml(graph_path)
+                if set(graph) != current_ids:
+                    errors.append("citation graph paper IDs disagree with the reconciled corpus")
                 if graph.number_of_nodes() != citation.get("num_nodes"):
                     errors.append("citation graph nodes disagree with citation metrics")
                 if graph.number_of_edges() != citation.get("num_edges"):
@@ -220,20 +293,70 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
         if type_total != summary.get("total_assertions") or hypothesis_total != type_total:
             errors.append("assertion summary totals are inconsistent")
 
+    evidence_error_start = len(errors)
     nanopub_path = data_dir / "nanopublications.jsonl"
     rdf_report = validate_rdf_package(output_dir)
     errors.extend(f"RDF package: {error}" for error in rdf_report["errors"])
     provenance_path = output_dir / "reports" / "extraction_provenance_summary.json"
-    if nanopub_path.exists() and provenance_path.exists():
-        nanopubs = deserialize_nanopubs(nanopub_path)
+    if not provenance_path.exists():
+        errors.append("missing report artifact: extraction_provenance_summary.json")
+    readable_assertions = nanopub_path.exists()
+    try:
+        nanopubs = deserialize_nanopubs(nanopub_path) if readable_assertions else []
+    except (OSError, ValueError):
+        errors.append("cannot read nanopublication records")
+        readable_assertions = False
+        nanopubs = []
+    asserted_ids = {record.assertion.paper_id for record in nanopubs}
+    state_path = data_dir / "extraction_state.json"
+    state: dict[str, Any] | None = None
+    if state_path.exists():
+        try:
+            state = _load(state_path)
+        except (OSError, ValueError):
+            state = None
+        if isinstance(state, dict):
+            _validate_completion(
+                state, coverage, eligible_ids, asserted_ids if readable_assertions else None, errors
+            )
+        else:
+            errors.append("invalid extraction completion ledger")
+            state = None
+    config_path = project_root / "docs" / "manuscript" / "config.yaml"
+    settings = load_kg_config(config_path)
+    config = LLMConfig.from_settings(settings)
+    version = settings.get("pipeline_version") or PIPELINE_VERSION
+    if coverage and (
+        coverage.get("pipeline_version") != version
+        or coverage.get("prompt_version") != prompt_version()
+        or coverage.get("model_id") != config.model
+    ):
+        errors.append("extraction provenance disagrees with publication configuration")
+    try:
+        hashes = extraction_input_hashes(
+            reconciled.papers, config, version,
+            hypotheses=hypothesis_dicts(load_hypotheses_from_config(config_path)),
+        )
+        validate_extraction_inputs(nanopubs, state, eligible_by_id, hashes)
+    except (RuntimeError, ValueError) as exc:
+        errors.append(f"extraction input validation failed: {exc}")
+    if readable_assertions:
+        if asserted_ids - current_ids:
+            errors.append("nanopublication references a paper ID absent from the reconciled corpus")
+        if asserted_ids - eligible_ids:
+            errors.append("nanopublication references an ineligible paper")
         records = []
         for line in nanopub_path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 records.append(json.loads(line))
         expected = summarize_provenance(records)
-        actual = _load(provenance_path)
-        if actual != expected:
-            errors.append("provenance summary does not match nanopublication JSONL")
+        if provenance_path.exists():
+            try:
+                actual = _load(provenance_path)
+            except (OSError, ValueError):
+                actual = None
+            if actual != expected:
+                errors.append("provenance summary does not match nanopublication JSONL")
         if not expected.get("consistent_provenance", False):
             errors.append("nanopublication provenance is not uniform")
         expected_provenance = {
@@ -262,15 +385,6 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
             errors.append("extraction coverage contains failures or unprocessed papers")
         if coverage.get("assertions") != len(nanopubs):
             errors.append("extraction coverage assertion count does not match nanopublications")
-        state_path = data_dir / "extraction_state.json"
-        if state_path.exists():
-            state = _load(state_path)
-            if state.get("status") != "complete":
-                errors.append(f"extraction state is not complete: {state.get('status')}")
-            if coverage:
-                for field in ("run_id", "model_id", "prompt_version", "pipeline_version"):
-                    if state.get(field) != coverage.get(field):
-                        errors.append(f"extraction state disagrees with coverage: {field}")
         assertion_summary_path = data_dir / "assertion_summary.json"
         if assertion_summary_path.exists():
             assertion_summary = _load(assertion_summary_path)
@@ -302,8 +416,10 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
             if actual_by_hypothesis_dict != expected_by_hypothesis:
                 errors.append("assertion summary hypothesis counts do not match nanopublications")
 
+            # Never score assertions whose source inputs, outcomes or weights failed validation.
+            verified_inputs = state is not None and len(errors) == evidence_error_start
             score_path = data_dir / "hypothesis_scores.json"
-            if score_path.exists():
+            if verified_inputs and score_path.exists():
                 recorded_scores = _load(score_path)
                 assertions = [obj.assertion for obj in nanopubs]
                 for hypothesis, recorded in recorded_scores.items():
@@ -312,7 +428,7 @@ def validate_artifacts(output_dir: Path, project_root: Path) -> dict[str, Any]:
                         errors.append(f"hypothesis score disagrees with nanopublications: {hypothesis}")
 
             trends_path = data_dir / "hypothesis_trends.json"
-            if trends_path.exists():
+            if verified_inputs and trends_path.exists():
                 trends = _load(trends_path)
                 for hypothesis, series in trends.items():
                     for year_text, point in series.items():

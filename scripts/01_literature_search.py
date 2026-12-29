@@ -32,6 +32,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-results", type=int, default=None,
                         help="Cap per-source results (default: config `search.max_results`; 1000)")
     parser.add_argument("--output-dir", type=str, default=str(DEFAULT_OUTPUT_DIR))
+    parser.add_argument(
+        "--rebuild-from", type=Path,
+        help="Reconcile an existing output directory offline into a separate empty --output-dir",
+    )
     parser.add_argument("--skip-arxiv", action="store_true")
     parser.add_argument("--skip-s2", action="store_true")
     parser.add_argument("--skip-openalex", action="store_true")
