@@ -195,6 +195,10 @@ def build_reference_index(papers: list[Paper]) -> dict[str, str]:
     """
     index: dict[str, str] = {}
     ambiguous: set[str] = set()
+    # Corpus.get gives an independently observed preprint its primary key.
+    # A merged publication can also retain conflicting source claims.
+    reserved = {key for paper in papers for key in paper.disputed_arxiv_ids}
+    reserved.update(p.canonical_id for p in papers if p.canonical_id.startswith("arxiv:"))
     for paper in papers:
         cid = paper.canonical_id
         keys = set(paper.identifiers)
@@ -203,8 +207,14 @@ def build_reference_index(papers: list[Paper]) -> dict[str, str]:
         if paper.doi:
             keys.update((f"doi:{paper.doi}", f"doi:{normalize_doi(paper.doi)}"))
         if paper.arxiv_id:
-            keys.add(f"arxiv:{paper.arxiv_id}")
+            arxiv = paper.arxiv_id.strip()
+            keys.add(arxiv if arxiv.lower().startswith("arxiv:") else f"arxiv:{arxiv}")
+        # Drop only secondary claims before adding their raw spellings.
         for key in list(keys):
+            normalized = normalize_identifier(key)
+            if normalized in reserved and normalized != cid:
+                keys.discard(key)
+                continue
             kind, _, raw = key.partition(":")
             keys.add(raw)
             if kind == "openalex":

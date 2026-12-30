@@ -124,6 +124,11 @@ class Paper:
     identifier_aliases: list[str] = field(default_factory=list)
     abstract_source_id: Optional[str] = None
     arxiv_location_conflict: bool = False
+    # Corpus derives these lookup exclusions from validated source_records.
+    # They do not participate in serialization, source ranking or equality.
+    disputed_arxiv_ids: frozenset[str] = field(
+        default=frozenset(), kw_only=True, repr=False, compare=False,
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.arxiv_location_conflict, bool):
@@ -287,6 +292,8 @@ class Paper:
         Returns:
             Paper instance reconstructed from the dictionary.
         """
+        if "disputed_arxiv_ids" in data:
+            raise ValueError("Disputed arXiv IDs must be derived from source_records")
         authors = [Author(**a) for a in data.get("authors", [])]
         pub_date = None
         if data.get("publication_date"):

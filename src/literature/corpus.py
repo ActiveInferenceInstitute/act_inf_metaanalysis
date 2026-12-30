@@ -44,10 +44,11 @@ def _combine(records: list[Paper]) -> Paper:
     keys = {key for record in records for key in record.identifiers}
     # A repeated publication DOI may disagree on its secondary preprint.
     # The source rows retain both claims, but neither is a safe lookup key.
-    if sum(key.startswith("arxiv:") for key in keys) > 1:
-        keys = {key for key in keys if not key.startswith("arxiv:")}
+    arxiv_ids = frozenset(key for key in keys if key.startswith("arxiv:"))
+    if len(arxiv_ids) > 1:
+        keys.difference_update(arxiv_ids)
         winner = replace(
-            winner, arxiv_id=None, identifier_aliases=[],
+            winner, arxiv_id=None, identifier_aliases=[], disputed_arxiv_ids=arxiv_ids,
             arxiv_location_conflict=winner.arxiv_location_conflict
             or bool(winner.openalex_id and arxiv_from_url(winner.pdf_url)),
         )
@@ -104,6 +105,8 @@ def _snapshot_rows(path: Path) -> Iterator[tuple[str, Paper, list[Paper]]]:
                 rebuilt = Corpus(sources)
                 if rebuilt.papers != [paper] or len(rebuilt._sources[key]) != len(sources):
                     raise ValueError(f"Inconsistent source records for {key}")
+                # Retain the validated source claims for snapshot reference lookup.
+                paper.disputed_arxiv_ids = rebuilt.papers[0].disputed_arxiv_ids
             else:
                 if merge_fields.intersection(row):
                     raise ValueError(f"Merged row {key} requires original source_records")
@@ -158,7 +161,10 @@ class Corpus:
         A late conflict can retract a bridge, even after save and reload. In an
         ambiguous component only identical primary keys are safe to combine.
         """
-        if paper.identifier_aliases or paper.abstract_source_id is not None:
+        if (
+            paper.identifier_aliases or paper.abstract_source_id is not None
+            or paper.disputed_arxiv_ids
+        ):
             raise ValueError("Use Corpus.merge to preserve original source_records")
         keys = set(_keys(paper))
         pending = list(keys)
