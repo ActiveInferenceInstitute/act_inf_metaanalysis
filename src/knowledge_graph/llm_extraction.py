@@ -6,9 +6,6 @@ import hashlib
 import json
 import logging
 import time
-
-import requests
-
 from collections import deque
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -218,6 +215,8 @@ def assess_paper_hypotheses(
     _cancel_event: Event | None = None,
 ) -> list[tuple[Assertion, ExtractionProvenance]]:
     """Assess a single paper against all hypotheses via LLM."""
+    import requests
+
     hypotheses = hypothesis_dicts()
     prompt = build_prompt(paper, hypotheses)
     valid_hyp_ids = {h["id"] for h in hypotheses}

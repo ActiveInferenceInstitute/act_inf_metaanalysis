@@ -5,10 +5,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import pytest
-import requests
+import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 
+import pytest
+import requests
 from pytest_httpserver import HTTPServer
 
 from literature.corpus import Corpus, read_snapshot
@@ -295,6 +298,74 @@ def test_run_literature_search_uses_defaults_without_manuscript_config(
         config=None,
     )
     run_literature_search(args, project_root=tmp_path)
+
+
+def test_offline_rebuild_and_checkpoint_imports_do_not_initialize_http(
+    tmp_path: Path, sample_papers: list[Paper]
+) -> None:
+    """Use a fresh interpreter so pytest collection cannot hide an eager client import."""
+    source, rebuilt = tmp_path / "source", tmp_path / "rebuilt"
+    corpus = Corpus(sample_papers)
+    corpus.save(source / "data" / "corpus.jsonl")
+    report = source / "reports" / "search_provenance.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps({"total_unique_papers": len(corpus)}), encoding="utf-8")
+    # Site startup can preload dependencies. Supply just the installed package directories.
+    probe = """
+import runpy
+import sys
+
+events = []
+def guard(event, args):
+    if event in {
+        "socket.bind", "socket.connect", "socket.getaddrinfo", "socket.gethostbyname",
+        "socket.gethostbyaddr", "socket.sendto", "socket.sendmsg",
+    }:
+        events.append(event)
+        raise RuntimeError(event)
+
+sys.addaudithook(guard)
+sys.path.extend(sys.argv[1:3])
+sys.argv = sys.argv[3:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+from knowledge_graph.llm_extraction import extract_assertions_llm
+from knowledge_graph.llm_client import parse_llm_response
+
+assert callable(extract_assertions_llm)
+assert parse_llm_response("[]") == []
+clients = {"requests", "urllib3", "literature.arxiv_client", "literature.semantic_scholar",
+           "literature.openalex_client"}
+assert not events, events  # urllib3 can catch the denial and continue
+assert clients.isdisjoint(sys.modules), clients.intersection(sys.modules)
+"""
+    script = Path(__file__).resolve().parents[2] / "scripts" / "01_literature_search.py"
+    subprocess.run(
+        [
+            sys.executable, "-I", "-B", "-S", "-c", probe,
+            sysconfig.get_path("purelib"), sysconfig.get_path("platlib"),
+            str(script), "--rebuild-from", str(source), "--output-dir", str(rebuilt),
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=30,
+    )
+    assert len(read_snapshot(rebuilt / "data" / "corpus.jsonl")) == len(corpus)
+
+
+def test_public_client_exports_keep_the_original_callables() -> None:
+    import literature
+    from literature import arxiv_client, openalex_client, semantic_scholar
+
+    for client, names in (
+        (arxiv_client, ("search_arxiv",)),
+        (semantic_scholar, ("search_semantic_scholar", "get_paper_details", "get_citations")),
+        (openalex_client, ("search_openalex", "get_work_by_doi")),
+    ):
+        for name in names:
+            assert name in literature.__all__ and name in dir(literature)
+            assert getattr(literature, name) is getattr(client, name)
+    with pytest.raises(AttributeError, match="missing_client"):
+        getattr(literature, "missing_client")
 
 
 def test_offline_resume_is_read_only_and_rebuild_is_independent(tmp_path: Path):

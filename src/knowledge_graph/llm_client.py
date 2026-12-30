@@ -7,8 +7,6 @@ import logging
 import time
 from typing import Any
 
-import requests
-
 from knowledge_graph.llm_config import LLMConfig
 from knowledge_graph.llm_prompts import _SYSTEM_PROMPT
 
@@ -17,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 def call_ollama(prompt: str, config: LLMConfig) -> tuple[str, dict[str, float | int]]:
     """Send *prompt* to Ollama ``/api/generate`` and return text + metadata."""
+    import requests
+
     url = f"{config.base_url}/api/generate"
     # Explicit value type: requests 2.32.5 accepted the inferred dict[str, object]
     # join, while requests 2.34.2 annotates `json` with its JsonType union.
