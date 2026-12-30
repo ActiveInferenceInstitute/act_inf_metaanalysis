@@ -89,18 +89,17 @@ def apply_relevance_filter(
     logger: logging.Logger,
 ) -> None:
     """Drop papers whose title+abstract lack any *keywords*."""
-    pre_filter = len(corpus)
-    to_remove: list[str] = []
-    for paper in corpus.papers:
+
+    def off_topic(paper: Paper) -> bool:
         text = (paper.title + " " + paper.abstract).lower()
-        if not any(kw in text for kw in keywords):
-            to_remove.append(paper.canonical_id)
-    for cid in to_remove:
-        corpus.remove(cid)
-    if to_remove:
+        return not any(kw in text for kw in keywords)
+
+    pre_filter = len(corpus)
+    removed = corpus.drop_where(off_topic)
+    if removed:
         logger.info(
             "Relevance filter: removed %d off-topic papers (%d → %d)",
-            len(to_remove),
+            removed,
             pre_filter,
             len(corpus),
         )
@@ -297,6 +296,12 @@ def run_literature_search(
         if reuse:
             corpus = existing
 
+    # Check for retained papers before new results can populate a replacement corpus.
+    report_path = output_dir / "reports" / "search_provenance.json"
+    prior_search_report = {}
+    if corpus and report_path.exists():
+        prior_search_report = json.loads(report_path.read_text(encoding="utf-8"))
+
     sources_searched: list[str] = []
     search_events: list[dict[str, object]] = []
     pipeline_start = time.monotonic()
@@ -376,10 +381,6 @@ def run_literature_search(
                 len(corpus),
             )
 
-    prior_search_report = {}
-    prior_report_path = output_dir / "reports" / "search_provenance.json"
-    if getattr(args, "force_search", False) and prior_report_path.exists():
-        prior_search_report = json.loads(prior_report_path.read_text(encoding="utf-8"))
     prior_events = list(prior_search_report.get("events", []))
     all_events = prior_events + search_events
     latest_by_source: dict[str, dict[str, object]] = {}
@@ -410,7 +411,6 @@ def run_literature_search(
         "total_unique_papers": len(corpus),
     }
     corpus.save(corpus_path)
-    report_path = output_dir / "reports" / "search_provenance.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(search_report, indent=2), encoding="utf-8")
     logger.info("Search provenance saved to: %s", report_path)

@@ -5,15 +5,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import subprocess
 import sys
 import sysconfig
+from dataclasses import replace
+from itertools import permutations
 from pathlib import Path
 
 import pytest
 import requests
 from pytest_httpserver import HTTPServer
 
+from analysis.source_status import literature_source_status
 from literature.corpus import Corpus, read_snapshot
 from literature.models import Paper
 from literature.search_runner import (
@@ -32,6 +36,23 @@ def test_apply_relevance_filter_removes_off_topic() -> None:
     corpus.add(_paper("Off topic", "unrelated gardening methods"))
     apply_relevance_filter(corpus, ["free energy"], __import__("logging").getLogger("test"))
     assert len(corpus) == 1
+
+
+def test_relevance_filter_preserves_draft_with_conflicting_journals(tmp_path: Path) -> None:
+    draft = Paper("Draft", arxiv_id="2301.12345", abstract="Source-specific abstract")
+    first = Paper("Journal", doi="10.1/first", arxiv_id="2301.12345", year=2024)
+    other = replace(first, doi="10.1/other", year=2025)
+    path = tmp_path / "corpus.jsonl"
+    for order in permutations((draft, first, other)):
+        Corpus(list(order[:2])).save(path)
+        corpus = Corpus.load(path, require_current=True)
+        corpus.add(order[2])
+        assert len(corpus) == 3
+        apply_relevance_filter(corpus, ["draft"], logging.getLogger("test"))
+        assert corpus.papers == [draft]
+        assert first.canonical_id not in corpus and other.canonical_id not in corpus
+        corpus.save(path)
+        assert Corpus.load(path, require_current=True).papers == [draft]
 
 
 def test_search_source_adds_papers(tmp_path: Path) -> None:
@@ -280,6 +301,90 @@ def test_run_literature_search_resume_empty_corpus_searches(
         arxiv_base_url=httpserver.url_for("/api/query"),
     )
     assert len(Corpus.load(path)) >= 1
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "no-resume", "clear-corpus", "yaml-no-resume", "yaml-clear-corpus",
+        "missing", "empty", "resume",
+    ],
+)
+def test_force_search_inherits_provenance_only_with_retained_corpus(
+    httpserver: HTTPServer, tmp_path: Path, mode: str
+) -> None:
+    output = tmp_path / "output"
+    old = Paper("Prior active inference", arxiv_id="2301.12345", openalex_id="W1")
+    if mode != "missing":
+        Corpus([] if mode == "empty" else [old]).save(output / "data" / "corpus.jsonl")
+    events = [
+        {"source": "arXiv[1]", "success": True},
+        {"source": "OpenAlex", "success": True},
+        {"source": "Semantic Scholar", "success": False, "error_type": "TimeoutError"},
+    ]
+    prior = {
+        "requested_sources": ["arxiv", "openalex", "semantic_scholar"],
+        "events": events,
+        "latest_source_status": {event["source"]: event for event in events},
+        "reconciliation": {"source_total_unique_papers": 2},
+        "total_unique_papers": 1,
+    }
+    report_path = output / "reports" / "search_provenance.json"
+    report_path.parent.mkdir(parents=True)
+    report_path.write_text(json.dumps(prior), encoding="utf-8")
+
+    args = argparse.Namespace(
+        query="active inference", max_results=1, output_dir=str(output),
+        skip_arxiv=True, skip_s2=False, skip_openalex=True, force_search=True,
+        resume=False if mode == "no-resume" else None,
+        clear_corpus=True if mode == "clear-corpus" else None,
+        start_year=None, config=None,
+    )
+    if mode.startswith("yaml-"):
+        setting = "resume: false" if mode == "yaml-no-resume" else "clear_corpus: true"
+        config = tmp_path / "config.yaml"
+        config.write_text(f"project_config:\n  search:\n    {setting}\n", encoding="utf-8")
+        args.config = str(config)
+    httpserver.expect_request("/paper/search/bulk").respond_with_json(
+        {"data": [{"paperId": "new", "title": "New active inference"}]}
+    )
+    base = httpserver.url_for("")
+    path = run_literature_search(
+        args,
+        project_root=tmp_path,
+        arxiv_base_url=httpserver.url_for("/api/query"),
+        semantic_scholar_base_url=base,
+        openalex_base_url=base,
+    )
+    corpus = Corpus.load(path, require_current=True)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    current = report["events"][-1]
+    assert current["source"] == "Semantic Scholar" and current["success"] is True
+    assert "s2:new" in corpus
+    assert report["total_unique_papers"] == len(corpus)
+    assert report["failed_events"] == 0
+    statuses = literature_source_status(report)
+    assert {name: status["success"] for name, status in statuses.items()} == {
+        "arxiv": mode == "resume",
+        "semantic_scholar": True,
+        "openalex": mode == "resume",
+    }
+    if mode == "resume":
+        assert len(corpus) == 2 and corpus.get(old.canonical_id) == old
+        assert report["requested_sources"] == prior["requested_sources"]
+        assert report["events"] == events + [current]
+        assert report["latest_source_status"] == {
+            **prior["latest_source_status"], "Semantic Scholar": current,
+        }
+        assert report["successful_events"] == 3
+        assert report["reconciliation"] == prior["reconciliation"]
+    else:
+        assert len(corpus) == 1 and old.canonical_id not in corpus
+        assert report["requested_sources"] == ["semantic_scholar"]
+        assert report["events"] == [current]
+        assert report["latest_source_status"] == {"Semantic Scholar": current}
+        assert report["successful_events"] == 1
+        assert "reconciliation" not in report
 
 
 def test_run_literature_search_uses_defaults_without_manuscript_config(

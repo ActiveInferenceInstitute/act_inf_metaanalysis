@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Optional
@@ -240,14 +240,16 @@ class Corpus:
         for source in survivors:
             self.add(source)
 
-    def drop_before_year(self, start_year: int) -> int:
-        """Remove papers published before start_year, retaining unknown years."""
-        to_remove = {
-            cid for cid, paper in self._papers.items()
-            if paper.year is not None and paper.year < start_year
-        }
+    def drop_where(self, predicate: Callable[[Paper], bool]) -> int:
+        """Remove matching groups together and return the number selected."""
+        # A single deletion can merge a survivor into another group due for removal.
+        to_remove = {cid for cid, paper in self._papers.items() if predicate(paper)}
         self._remove_groups(to_remove)
         return len(to_remove)
+
+    def drop_before_year(self, start_year: int) -> int:
+        """Remove papers published before start_year, retaining unknown years."""
+        return self.drop_where(lambda paper: paper.year is not None and paper.year < start_year)
 
     def _subset(self, papers: list[Paper]) -> Corpus:
         return Corpus([source for p in papers for source in self._sources[p.canonical_id]])
