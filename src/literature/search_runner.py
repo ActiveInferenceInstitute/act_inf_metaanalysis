@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -31,9 +32,13 @@ def search_source(
         logger.info("Searching %s for: %s (max %d)", source_name, query[:80], max_results)
         papers = search_fn(query, max_results=max_results)
         before_count = len(corpus)
+        new_papers = 0
         for paper in papers:
+            previous = len(corpus)
             corpus.add(paper)
-        new_papers = len(corpus) - before_count
+            # One bridge can reconcile two existing entries. A source cannot
+            # fetch a negative number of new papers, even if the corpus shrinks.
+            new_papers += int(len(corpus) > previous)
         duplicates = len(papers) - new_papers
         elapsed = time.monotonic() - t0
         logger.info(
@@ -52,6 +57,7 @@ def search_source(
                 "fetched": len(papers),
                 "new": new_papers,
                 "duplicates": duplicates,
+                "net_corpus_change": len(corpus) - before_count,
                 "empty_results": not papers,
             })
         return f"{source_name} ({len(papers)} papers, {new_papers} new)"
@@ -83,18 +89,17 @@ def apply_relevance_filter(
     logger: logging.Logger,
 ) -> None:
     """Drop papers whose title+abstract lack any *keywords*."""
-    pre_filter = len(corpus)
-    to_remove: list[str] = []
-    for paper in corpus.papers:
+
+    def off_topic(paper: Paper) -> bool:
         text = (paper.title + " " + paper.abstract).lower()
-        if not any(kw in text for kw in keywords):
-            to_remove.append(paper.canonical_id)
-    for cid in to_remove:
-        corpus.remove(cid)
-    if to_remove:
+        return not any(kw in text for kw in keywords)
+
+    pre_filter = len(corpus)
+    removed = corpus.drop_where(off_topic)
+    if removed:
         logger.info(
             "Relevance filter: removed %d off-topic papers (%d → %d)",
-            len(to_remove),
+            removed,
             pre_filter,
             len(corpus),
         )
@@ -176,6 +181,42 @@ def _openalex_search_fn(
     return _search
 
 
+def rebuild_snapshot(source: Path, output: Path, *, min_year: int | None = None) -> Path:
+    """Start an independent, offline rebuild. Never copy extraction or analysis results."""
+    source = source.resolve()
+    output = output.resolve()
+    if output.is_relative_to(source) or source.is_relative_to(output):
+        raise ValueError("A rebuild needs a separate --output-dir outside the source snapshot")
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("A rebuild needs an empty --output-dir")
+
+    source_path = source / "data" / "corpus.jsonl"
+    report_path = source / "reports" / "search_provenance.json"
+    report_bytes = report_path.read_bytes()
+    report = json.loads(report_bytes)
+    if not isinstance(report, dict):
+        raise ValueError("Expected a search provenance object")
+    corpus = Corpus.load(source_path, min_year=min_year)
+    if not corpus:
+        raise ValueError("No papers remain for the offline rebuild")
+
+    # Preserve every provider event and status, including failures. Only the
+    # current inventory count changes. Bind it to the original source artifacts.
+    report["reconciliation"] = {
+        "corpus_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
+        "search_provenance_sha256": hashlib.sha256(report_bytes).hexdigest(),
+        "source_total_unique_papers": report.get("total_unique_papers"),
+        "min_year": min_year,
+    }
+    report["total_unique_papers"] = len(corpus)
+    path = output / "data" / "corpus.jsonl"
+    path.parent.mkdir(parents=True)
+    (output / "reports").mkdir()
+    corpus.save(path)
+    (output / "reports" / report_path.name).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return path
+
+
 def run_literature_search(
     args: argparse.Namespace,
     *,
@@ -190,6 +231,12 @@ def run_literature_search(
     clients without changing production defaults.
     """
     logger = logging.getLogger("literature_search")
+    if getattr(args, "rebuild_from", None) is not None:
+        if args.clear_corpus or getattr(args, "force_search", False) or args.resume is False:
+            raise ValueError("--rebuild-from cannot be combined with clear, force or no-resume")
+        path = rebuild_snapshot(Path(args.rebuild_from), Path(args.output_dir), min_year=args.start_year)
+        print(str(path))
+        return path
     config_path = Path(args.config) if args.config else project_root / "docs" / "manuscript" / "config.yaml"
     if config_path.exists():
         cfg = load_search_config(config_path)
@@ -235,28 +282,25 @@ def run_literature_search(
     data_dir.mkdir(parents=True, exist_ok=True)
     corpus_path = data_dir / "corpus.jsonl"
 
-    if args.clear_corpus and corpus_path.exists():
-        corpus_path.unlink()
-        logger.info("Cleared existing corpus: %s", corpus_path)
-
-    if args.resume and corpus_path.exists():
-        min_year = args.start_year
-        corpus = Corpus.load(corpus_path, min_year=min_year)
-        logger.info("Resumed existing corpus with %d papers from %s", len(corpus), corpus_path)
-        if (
-            len(corpus) > 0
-            and not args.clear_corpus
-            and not getattr(args, "force_search", False)
-        ):
-            logger.info(
-                "Corpus already populated (%d papers) — skipping network searches.",
-                len(corpus),
-            )
-            corpus.save(corpus_path)
+    corpus = Corpus()
+    if corpus_path.exists():
+        reuse = args.resume and not args.clear_corpus
+        offline_resume = reuse and not getattr(args, "force_search", False)
+        existing = Corpus.load(corpus_path, require_current=not offline_resume)
+        if offline_resume and existing:
+            # Even filtering by year can invalidate the published evidence.
+            # Ordinary resume is read-only. Reconcile into a new output instead.
+            logger.info("Using populated snapshot unchanged: %s", corpus_path)
             print(str(corpus_path))
             return corpus_path
-    else:
-        corpus = Corpus()
+        if reuse:
+            corpus = existing
+
+    # Check for retained papers before new results can populate a replacement corpus.
+    report_path = output_dir / "reports" / "search_provenance.json"
+    prior_search_report = {}
+    if corpus and report_path.exists():
+        prior_search_report = json.loads(report_path.read_text(encoding="utf-8"))
 
     sources_searched: list[str] = []
     search_events: list[dict[str, object]] = []
@@ -337,17 +381,13 @@ def run_literature_search(
                 len(corpus),
             )
 
-    corpus.save(corpus_path)
-    prior_search_report = {}
-    prior_report_path = output_dir / "reports" / "search_provenance.json"
-    if getattr(args, "force_search", False) and prior_report_path.exists():
-        try:
-            prior_search_report = json.loads(prior_report_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            prior_search_report = {}
-    all_events = list(prior_search_report.get("events", [])) + search_events
+    prior_events = list(prior_search_report.get("events", []))
+    all_events = prior_events + search_events
     latest_by_source: dict[str, dict[str, object]] = {}
-    for event in all_events:
+    for event in prior_events:
+        latest_by_source[str(event.get("source", "unknown"))] = event
+    latest_by_source.update(prior_search_report.get("latest_source_status", {}))
+    for event in search_events:
         latest_by_source[str(event.get("source", "unknown"))] = event
     current_requested_sources = {
         source for source, skipped in (
@@ -361,6 +401,7 @@ def run_literature_search(
         | current_requested_sources
     )
     search_report = {
+        **prior_search_report,
         "query": args.query,
         "requested_sources": requested_sources,
         "events": all_events,
@@ -369,7 +410,7 @@ def run_literature_search(
         "failed_events": sum(not bool(event.get("success")) for event in latest_by_source.values()),
         "total_unique_papers": len(corpus),
     }
-    report_path = output_dir / "reports" / "search_provenance.json"
+    corpus.save(corpus_path)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(search_report, indent=2), encoding="utf-8")
     logger.info("Search provenance saved to: %s", report_path)

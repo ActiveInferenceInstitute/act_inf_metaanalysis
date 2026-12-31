@@ -6,11 +6,15 @@
 
 **Repository:** [github.com/ActiveInferenceInstitute/act_inf_metaanalysis](https://github.com/ActiveInferenceInstitute/act_inf_metaanalysis)
 
-**Current snapshot (2026-07-26):** PDF/HTML rendering and local artifact/package
-validation pass; the publication gate remains fail-closed because the latest
-resume-safe Semantic Scholar bulk probe returned HTTP 500 after bounded retries.
-The existing 1,106-paper snapshot was preserved, so the package is reproducible
-and reviewable but not source-complete for a new live publication.
+**Historical snapshot (2026-07-26)**
+
+The published figures, assertions and scores use 1,106 corpus rows. Some rows
+share a DOI or arXiv identifier. The original publication gate also records a
+failed Semantic Scholar bulk request (HTTP 500 after bounded retries). The
+versioned outputs preserve that evidence. A correction requires an
+[independent rebuild](src/literature/README.md#reading-publications-and-rebuilding-independently)
+and fresh extraction before reporting new results. An offline rebuild retains
+the unresolved source failure.
 
 **Current publication PDF:** [act_inf_metaanalysis_v2.0.6_2026-07-26.pdf](act_inf_metaanalysis_v2.0.6_2026-07-26.pdf). This date-stamped root artifact is the public release copy; `output/pdf/act_inf_metaanalysis_combined.pdf` remains the reproducible render output used by the pipeline.
 
@@ -201,7 +205,10 @@ Read the status back on that exact commit. Repeat verification for a new head.
 Thin orchestrators live under `scripts/` (13 numbered pipeline scripts, the render stage `15_render_publication.py`, plus the canonical `z_` hydrator; run from the **repository root** — in the template monorepo `cd projects_archive/act_inf_metaanalysis` first):
 
 ```bash
-# 1. Literature search (multi-source; default merges into existing corpus — use --no-resume to ignore it)
+# 1. Run in an independent project with an empty output directory.
+# For an offline correction, replace this command with
+# uv run python scripts/01_literature_search.py --rebuild-from /path/to/historical/output --output-dir output
+# A normal resume leaves a populated snapshot unchanged.
 uv run python scripts/01_literature_search.py --log-level INFO
 
 # 2. Meta-analysis processing

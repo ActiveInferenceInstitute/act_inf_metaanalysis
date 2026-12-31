@@ -208,7 +208,7 @@ class TestSearchSemanticScholar:
             delay_override=lambda _: None,
         )
 
-        assert papers[0].canonical_id == "doi:10.1162/NECO_a_00912"
+        assert papers[0].canonical_id == "doi:10.1162/neco_a_00912"
 
     def test_search_http_error(self, httpserver: HTTPServer):
         """HTTP error after retries is swallowed and returns empty list."""

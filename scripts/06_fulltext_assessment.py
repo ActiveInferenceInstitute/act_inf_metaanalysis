@@ -50,7 +50,7 @@ def main() -> None:
         logger.error("Corpus file not found: %s", corpus_path)
         sys.exit(1)
 
-    corpus = Corpus.load(corpus_path)
+    corpus = Corpus.for_analysis(corpus_path, Path(args.output_dir))
     results = assess_corpus(corpus)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

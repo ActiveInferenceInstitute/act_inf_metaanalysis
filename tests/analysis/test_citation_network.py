@@ -6,6 +6,7 @@ using small hand-built paper/citation datasets.
 """
 
 import logging
+from itertools import permutations
 
 import networkx as nx
 import pytest
@@ -446,3 +447,156 @@ class TestResolveCitations:
         index = build_reference_index([p1])
         citations = resolve_citations([p1], index, logging.getLogger("test"))
         assert len(citations) == 0
+
+
+def test_merged_reference_aliases_resolve_and_do_not_create_self_edges():
+    from literature.corpus import Corpus
+
+    preprint = Paper(
+        title="Draft",
+        doi="10.48550/arXiv.2410.06633",
+        openalex_id="https://openalex.org/W111",
+    )
+    published = Paper(
+        title="Journal",
+        doi="https://doi.org/10.1000/Final",
+        arxiv_id="2410.06633",
+        openalex_id="https://openalex.org/W222",
+        references=["doi:10.48550/arxiv.2410.06633", "openalex:W111"],
+    )
+    papers = Corpus([preprint, published]).papers
+    index = build_reference_index(papers)
+    target = "doi:10.1000/final"
+    assert index["10.1000/final"] == index["arxiv:2410.06633"] == target
+    assert index["openalex:W111"] == index["openalex:W222"] == target
+    assert index["doi:10.48550/arxiv.2410.06633"] == target
+    logger = logging.getLogger("test")
+    assert resolve_citations(papers, index, logger) == []
+    for ref in (
+        "doi:10.1000/FINAL",
+        " https://dx.doi.org/10.1000/Final ",
+        "10.48550/ARXIV.2410.06633v2",
+        "arXiv:2410.06633v1",
+        "https://arxiv.org/abs/2410.06633",
+        "openalex:W111",
+    ):
+        citing = Paper(title="Citing", doi="10.1/other", references=[ref])
+        assert resolve_citations([citing], index, logger) == [
+            Citation(source_id=citing.canonical_id, target_id=target)
+        ]
+
+
+def test_shared_alias_cannot_assign_an_arbitrary_citation():
+    papers = [
+        Paper(title="A", doi="10.1/a", s2_id="shared"),
+        Paper(title="B", doi="10.1/b", s2_id="shared"),
+    ]
+    for order in (papers, list(reversed(papers))):
+        index = build_reference_index(order)
+        assert "s2:shared" not in index and "shared" not in index
+        assert index["doi:10.1/a"] == "doi:10.1/a"
+
+
+def test_ambiguous_or_mistyped_reference_cannot_use_a_raw_spelling_to_escape_conflict():
+    records = [
+        Paper("A", doi="10.1/a", arxiv_id="2410.12345v2"),
+        Paper("B", doi="10.1/b", arxiv_id="2410.12345"),
+        Paper("C", openalex_id="W22"),
+    ]
+    index = build_reference_index(records)
+    assert "arxiv:2410.12345v2" not in index
+    assert "10.48550/arxiv.2410.12345" not in index
+    source = Paper("Citing", doi="10.1/c", references=["arxiv:2410.12345v2", "s2:W22"])
+    assert resolve_citations([source], index, logging.getLogger("test")) == []
+
+
+def test_disputed_arxiv_alias_cannot_transfer_to_another_doi_after_reload(tmp_path):
+    from literature.corpus import Corpus, read_snapshot
+
+    first = Paper("A", doi="10.1/a", arxiv_id="2410.12345", s2_id="S1")
+    variant = Paper("Variant", doi="10.1/a", arxiv_id="2410.54321", openalex_id="W1")
+    other = Paper("B", doi="10.1/b", arxiv_id="2410.12345v2")
+    prefixed = Paper("B", doi="10.1/b", arxiv_id="arXiv:2410.12345v2")
+    disputed = [
+        "2410.12345", "arxiv:2410.12345", "2410.12345v2", "arxiv:2410.12345v2",
+        "https://arxiv.org/abs/2410.12345v3", "doi:10.48550/arXiv.2410.12345",
+        "arXiv:2410.12345v2", "arxiv:2410.54321",
+    ]
+    citing = Paper("Citing", doi="10.1/c", references=[*disputed, "doi:10.1/a", "10.1/b"])
+
+    def check(corpus: Corpus):
+        assert len(corpus) == 2
+        assert all(corpus.get(ref) is None for ref in disputed)
+        index = build_reference_index(corpus.papers)
+        assert set(disputed).isdisjoint(index)
+        assert index["s2:S1"] == index["openalex:W1"] == first.canonical_id
+        assert resolve_citations([citing], index, logging.getLogger("test")) == [
+            Citation(citing.canonical_id, first.canonical_id),
+            Citation(citing.canonical_id, other.canonical_id),
+        ]
+
+    path = tmp_path / "corpus.jsonl"
+    for order in (*permutations((first, variant, other)), *permutations((first, variant, prefixed))):
+        corpus = Corpus(list(order))
+        check(corpus)
+        corpus.save(path)
+        restored = Corpus.load(path, require_current=True)
+        check(restored)
+        rows = list(read_snapshot(path).values())
+        assert build_reference_index(rows) == build_reference_index(restored.papers)
+
+        draft = Paper("Draft", arxiv_id="2410.54321")
+        restored.add(draft)
+        assert build_reference_index(restored.papers)["2410.54321"] == draft.canonical_id
+        assert restored.remove(first.canonical_id)
+        assert build_reference_index(restored.papers)["2410.12345"] == other.canonical_id
+
+    # X is independently observed as well as claimed by both publications.
+    # Removing the standalone record must retract its primary lookup again.
+    preprint = Paper("Preprint", arxiv_id="2410.12345")
+    for order in (
+        *permutations((first, variant, other, preprint)),
+        *permutations((first, variant, prefixed, preprint)),
+    ):
+        corpus = Corpus(list(order))
+        corpus.save(path)
+        reloaded = Corpus.load(path, require_current=True)
+        for candidate in (corpus, reloaded):
+            assert len(candidate) == 3
+            index = build_reference_index(candidate.papers)
+            assert index == build_reference_index(list(read_snapshot(path).values()))
+            assert index["2410.12345"] == index[preprint.canonical_id] == preprint.canonical_id
+            for ref in disputed[:-1]:
+                assert candidate.get(ref) == preprint
+                source = Paper("Source", doi="10.1/source", references=[ref])
+                assert resolve_citations([source], index, logging.getLogger("test")) == [
+                    Citation(source.canonical_id, preprint.canonical_id),
+                ]
+            assert candidate.remove(preprint.canonical_id)
+            check(candidate)
+
+
+
+def test_disputed_arxiv_claims_require_original_observations():
+    from literature.corpus import Corpus
+
+    merged, = Corpus([
+        Paper("A", doi="10.1/a", arxiv_id="2410.12345"),
+        Paper("Variant", doi="10.1/a", arxiv_id="2410.54321"),
+    ]).papers
+    assert "disputed_arxiv_ids" not in merged.to_dict()
+    with pytest.raises(ValueError, match="Corpus.merge"):
+        Corpus([merged])
+    with pytest.raises(ValueError, match="source_records"):
+        Paper.from_dict({**merged.to_dict(), "disputed_arxiv_ids": ["arxiv:2410.12345"]})
+
+
+def test_bare_preprint_has_no_assigned_doi_but_accepts_an_observed_doi_reference():
+    paper = Paper("A", arxiv_id="2410.06633")
+    index = build_reference_index([paper])
+    doi = "10.48550/arxiv.2410.06633"
+    assert doi not in index and f"doi:{doi}" not in index
+    source = Paper("Other", doi="10.1/other", references=[doi])
+    assert resolve_citations([source], index, logging.getLogger("test")) == [
+        Citation(source_id=source.canonical_id, target_id=paper.canonical_id)
+    ]

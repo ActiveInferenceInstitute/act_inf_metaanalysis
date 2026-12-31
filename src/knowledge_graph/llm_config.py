@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass
@@ -23,3 +24,19 @@ class LLMConfig:
     # configured gate so a missing config key cannot silently lower it.
     min_confidence: float = 0.6
     worker_urls: tuple[str, ...] = ()
+
+    @classmethod
+    def from_settings(cls, settings: dict[str, Any]) -> LLMConfig:
+        """Resolve the same generation settings for extraction and artifact checks."""
+        defaults = cls()
+        return cls(
+            model=settings.get("llm_model") or defaults.model,
+            temperature=(
+                defaults.temperature if settings.get("llm_temperature") is None
+                else settings["llm_temperature"]
+            ),
+            max_tokens=settings.get("llm_max_tokens") or defaults.max_tokens,
+            timeout_seconds=settings.get("llm_timeout") or defaults.timeout_seconds,
+            max_retries=settings.get("llm_max_retries") or defaults.max_retries,
+            min_confidence=settings.get("llm_min_confidence") or defaults.min_confidence,
+        )

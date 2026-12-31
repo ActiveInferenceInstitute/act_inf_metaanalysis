@@ -354,6 +354,36 @@ class TestConfigureSubfields:
         result = configure_subfields(None)
         assert result == dict(DEFAULT_SUBFIELDS)
 
+    def test_replacement_taxonomy_controls_matching_fallback_and_reset(self, tmp_path: Path):
+        config = tmp_path / "taxonomy.yaml"
+        config.write_text(
+            "project_config:\n"
+            "  subfield_keywords:\n"
+            "    B_new: [widget]\n"
+            "    C1_test: [test_keyword]\n"
+            "    A2_other: [active inference]\n",
+            encoding="utf-8",
+        )
+        fields = subfield_classifier.SUBFIELDS
+        both = _paper("test_keyword widget")
+        widget = _paper("Widget")
+        unmatched = _paper("No matching terms")
+        try:
+            result = classify_corpus([both, widget, unmatched], config_path=config)
+            assert result == {"B_new": [widget], "C1_test": [both], "A2_other": [unmatched]}
+            assert list(fields) == list(result)
+            assert classify_paper(both) == "C1_test"
+            assert classify_corpus([]) == {name: [] for name in result}
+
+            config.write_text("subfield_keywords:\n  B_only: [other]\n", encoding="utf-8")
+            configure_subfields(config)
+            assert classify_corpus([both]) == {"B_only": [both]}
+            assert list(fields) == ["B_only"]
+        finally:
+            configure_subfields()
+        assert fields == DEFAULT_SUBFIELDS
+        assert classify_paper(unmatched) == "A2_philosophy"
+
 
 # ── _get_default_field ───────────────────────────────────────────────
 

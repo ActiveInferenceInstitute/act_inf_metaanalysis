@@ -68,7 +68,7 @@ def run_meta_analysis_pipeline(args: argparse.Namespace, *, project_root: Path) 
         )),
     }
 
-    corpus = Corpus.load(Path(args.corpus))
+    corpus = Corpus.for_analysis(Path(args.corpus), data_dir)
     papers = [p for p in corpus.papers if p.year is None or p.year >= args.min_year]
     logger.info("Loaded %d papers (filtered >= %d)", len(papers), args.min_year)
 

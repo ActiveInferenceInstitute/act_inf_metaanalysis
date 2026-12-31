@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from literature.corpus import Corpus
+from literature.corpus import read_snapshot
 
 PILOT_SCHEMA_VERSION = "1.0"
 
@@ -38,16 +38,20 @@ def prepare_pilot_queues(
     corpus_path = data_dir / "corpus.jsonl"
     if not corpus_path.exists():
         raise FileNotFoundError(corpus_path)
-    papers = Corpus.load(corpus_path).papers
-    ranked = sorted(papers, key=lambda paper: _rank(paper.canonical_id, seed))
-    fulltext_candidates = [paper for paper in ranked if paper.pdf_url or paper.arxiv_id]
+    papers = read_snapshot(corpus_path)
+    ranked = sorted(papers.items(), key=lambda item: _rank(item[0], seed))
+    fulltext_candidates = [
+        (key, paper) for key, paper in ranked if paper.pdf_url or "arxiv" in paper.identifier_types
+    ]
     fulltext_rows = [
         {
-            "paper_id": paper.canonical_id,
+            "paper_id": key,
             "title": paper.title,
             "year": str(paper.year or ""),
             "pdf_url": paper.pdf_url or "",
-            "full_text_source": paper.full_text_source or ("arxiv" if paper.arxiv_id else ""),
+            "full_text_source": paper.full_text_source or (
+                "arxiv" if "arxiv" in paper.identifier_types else ""
+            ),
             "abstract_excerpt": (paper.abstract or "")[:500],
             "review_status": "unreviewed",
             "source_section": "",
@@ -57,7 +61,7 @@ def prepare_pilot_queues(
             "human_evidence_type": "",
             "notes": "",
         }
-        for paper in fulltext_candidates[: max(0, fulltext_size)]
+        for key, paper in fulltext_candidates[: max(0, fulltext_size)]
     ]
     fulltext_fields = list(fulltext_rows[0]) if fulltext_rows else [
         "paper_id", "title", "year", "pdf_url", "full_text_source", "abstract_excerpt",

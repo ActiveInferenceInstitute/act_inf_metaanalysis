@@ -7,6 +7,8 @@ paper examples throughout.
 
 from datetime import date
 
+import pytest
+
 from literature.models import Author, Citation, Paper
 
 
@@ -97,7 +99,8 @@ class TestPaperCanonicalId:
             s2_id="abc123",
             openalex_id="W12345",
         )
-        assert p.canonical_id == "doi:10.1162/NECO_a_00912"
+        assert p.canonical_id == "doi:10.1162/neco_a_00912"
+        assert p.doi == "10.1162/NECO_a_00912"
 
     def test_arxiv_second_priority(self):
         """arXiv ID used when DOI is absent."""
@@ -293,6 +296,7 @@ class TestPaperSerialization:
         """from_dict handles missing optional fields gracefully."""
         data = {"title": "Only Title"}
         p = Paper.from_dict(data)
+        assert p.identifier_aliases == []
         assert p.title == "Only Title"
         assert p.abstract == ""
         assert p.year is None
@@ -378,3 +382,52 @@ class TestPaperSerialization:
         """pdf_url and is_open_access contribute to completeness."""
         p = Paper(title="Test", pdf_url="https://example.com/paper.pdf", is_open_access=False)
         assert p.metadata_completeness == 2  # pdf_url + is_open_access
+
+
+@pytest.mark.parametrize(
+    ("doi", "expected"),
+    [
+        (" https://DOI.org/10.1109/TUFFC.2024.3466290 ", "doi:10.1109/tuffc.2024.3466290"),
+        ("DOI: http://dx.doi.org/10.1111/Ab.C", "doi:10.1111/ab.c"),
+        ("10.48550/ArXiv.2410.06633v2", "arxiv:2410.06633"),
+        ("https://doi.org/10.48550/arXiv.hep-th/9901001", "arxiv:hep-th/9901001"),
+        ("10.48550/arxiv.2410.06633.extra", "doi:10.48550/arxiv.2410.06633.extra"),
+        ("10.48551/arxiv.2410.06633", "doi:10.48551/arxiv.2410.06633"),
+    ],
+)
+def test_doi_normalization_and_arxiv_namespace(doi, expected):
+    assert Paper(title="Record", doi=doi).canonical_id == expected
+
+
+def test_versioned_arxiv_preserves_legacy_archive():
+    assert Paper(title="Old", arxiv_id="arXiv:hep-th/9901001v3").canonical_id == (
+        "arxiv:hep-th/9901001"
+    )
+    assert Paper(title="New", arxiv_id="2410.06633v2", doi="  ").canonical_id == (
+        "arxiv:2410.06633"
+    )
+
+
+def test_title_fallback_respects_distinct_dates_and_authors():
+    paper = Paper(title="Identical title", authors=[Author("One")], year=2009)
+    other = Paper(title="Identical title", authors=[Author("Two")], year=2009)
+    edition = Paper(title="Identical title", authors=[Author("One")], year=2014)
+    different_text = Paper(title="Identical title", authors=[Author("One")], year=2009, abstract="A")
+    different_author = Paper(title="Identical title", authors=[Author("One", orcid="B")], year=2009)
+    assert len({p.canonical_id for p in (paper, other, edition, different_text, different_author)}) == 5
+
+
+def test_aliases_round_trip_without_inflating_completeness():
+    p = Paper(title="Draft", arxiv_id="2410.06633", identifier_aliases=["doi:10.1/ref"])
+    assert p.canonical_id == "doi:10.1/ref"
+    assert p.metadata_completeness == 1
+    assert Paper.from_dict(p.to_dict()) == p
+    with pytest.raises(ValueError, match="identifier_aliases"):
+        Paper.from_dict({"title": "Draft", "identifier_aliases": ["not-typed"]})
+
+
+def test_conflicting_identifiers_cannot_become_authoritative_aliases():
+    with pytest.raises(ValueError, match="conflicting doi"):
+        Paper(title="A", doi="10.1/a", identifier_aliases=["doi:10.1/b"])
+    with pytest.raises(ValueError, match="conflicting arxiv"):
+        Paper(title="A", doi="10.48550/arxiv.2301.12345", arxiv_id="2212.00001")

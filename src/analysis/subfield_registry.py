@@ -80,11 +80,11 @@ def load_subfields_from_config(config_path: Path) -> dict[str, dict]:
 
 def configure_subfields(config_path: Optional[Path] = None) -> dict[str, dict]:
     """Set module-level SUBFIELDS from config or defaults."""
-    global SUBFIELDS
-    if config_path is not None:
-        SUBFIELDS = load_subfields_from_config(config_path)
-    else:
-        SUBFIELDS = dict(DEFAULT_SUBFIELDS)
+    fields = load_subfields_from_config(config_path) if config_path is not None else DEFAULT_SUBFIELDS
+    # The classifier publicly re-exports this mapping. Keep existing imports
+    # live across both taxonomy replacements and resets to the defaults.
+    SUBFIELDS.clear()
+    SUBFIELDS.update(fields)
     _build_pattern_cache()
     return SUBFIELDS
 

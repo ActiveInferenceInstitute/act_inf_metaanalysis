@@ -10,7 +10,7 @@ import logging
 
 import networkx as nx
 
-from literature.models import Citation, Paper
+from literature.models import Citation, Paper, normalize_doi, normalize_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -194,26 +194,39 @@ def build_reference_index(papers: list[Paper]) -> dict[str, str]:
         Dictionary mapping raw identifier strings to canonical IDs.
     """
     index: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    # Corpus.get gives an independently observed preprint its primary key.
+    # A merged publication can also retain conflicting source claims.
+    reserved = {key for paper in papers for key in paper.disputed_arxiv_ids}
+    reserved.update(p.canonical_id for p in papers if p.canonical_id.startswith("arxiv:"))
     for paper in papers:
         cid = paper.canonical_id
-        # Map all known IDs to canonical_id
+        keys = set(paper.identifiers)
+        keys.update(paper.identifier_aliases)
+        # Retain the original spellings for callers that access this dict directly.
         if paper.doi:
-            index[f"doi:{paper.doi}"] = cid
-            index[paper.doi] = cid
+            keys.update((f"doi:{paper.doi}", f"doi:{normalize_doi(paper.doi)}"))
         if paper.arxiv_id:
-            index[f"arxiv:{paper.arxiv_id}"] = cid
-            index[paper.arxiv_id] = cid
-        if paper.s2_id:
-            index[f"s2:{paper.s2_id}"] = cid
-            index[paper.s2_id] = cid
-        if paper.openalex_id:
-            index[f"openalex:{paper.openalex_id}"] = cid
-            # OpenAlex IDs sometimes appear as full URLs
-            if paper.openalex_id.startswith("https://openalex.org/"):
-                short_id = paper.openalex_id.replace("https://openalex.org/", "")
-                index[f"openalex:{short_id}"] = cid
-                index[short_id] = cid
-            index[paper.openalex_id] = cid
+            arxiv = paper.arxiv_id.strip()
+            keys.add(arxiv if arxiv.lower().startswith("arxiv:") else f"arxiv:{arxiv}")
+        # Drop only secondary claims before adding their raw spellings.
+        for key in list(keys):
+            normalized = normalize_identifier(key)
+            if normalized in reserved and normalized != cid:
+                keys.discard(key)
+                continue
+            kind, _, raw = key.partition(":")
+            keys.add(raw)
+            if kind == "openalex":
+                short = raw.removeprefix("https://openalex.org/")
+                keys.update((short, f"openalex:{short}"))
+        for key in keys:
+            if index.setdefault(key, cid) != cid:
+                ambiguous.add(key)
+    # A shared provider alias cannot identify which publication was cited.
+    for key in list(index):
+        if key in ambiguous or normalize_identifier(key) in ambiguous:
+            del index[key]
     logger.info(
         "Reference index built: %d entries from %d papers",
         len(index), len(papers),
@@ -246,13 +259,15 @@ def resolve_citations(
     for paper in papers:
         for ref_id in paper.references:
             total_refs += 1
-            # Try direct match
-            resolved = ref_index.get(ref_id)
+            resolved = ref_index.get(ref_id) or ref_index.get(normalize_identifier(ref_id))
             if resolved is None:
-                # Try stripping prefix (e.g., "openalex:W123" -> "W123")
-                if ":" in ref_id:
+                # Support legacy free-form prefixes without crossing provider
+                # namespaces when a typed ID is ambiguous or missing.
+                if ":" in ref_id and ref_id.partition(":")[0].lower() not in {
+                    "doi", "arxiv", "s2", "openalex", "http", "https",
+                }:
                     raw = ref_id.split(":", 1)[1]
-                    resolved = ref_index.get(raw)
+                    resolved = ref_index.get(raw) or ref_index.get(normalize_identifier(raw))
 
             if resolved and resolved != paper.canonical_id:
                 citations.append(
