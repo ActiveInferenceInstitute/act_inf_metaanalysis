@@ -120,8 +120,8 @@ def build_tfidf_matrix(
     # Terms appearing in > 95% of documents (when n_docs >= 20) carry
     # negligible discriminative signal and act as corpus-level stopwords.
     if n_docs >= 20:
-        df_upper = max(1, int(0.95 * n_docs))
-        filtered_terms = [t for t in df if df[t] < df_upper]
+        # Integer form of ``df / n_docs <= 0.95``: a term at exactly 95% stays.
+        filtered_terms = [t for t in df if 20 * df[t] <= 19 * n_docs]
         empty_docs = sum(1 for t in doc_tokens if not t)
         if empty_docs:
             logger.warning("build_tfidf_matrix: %d empty documents (after stopword removal)", empty_docs)
