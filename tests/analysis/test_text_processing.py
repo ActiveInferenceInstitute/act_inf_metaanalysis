@@ -205,6 +205,31 @@ class TestBuildTfidfMatrix:
         assert len(features) <= 3
         assert matrix.shape[1] <= 3
 
+    @pytest.mark.parametrize(
+        ("n_docs", "doc_freq", "kept"),
+        [
+            (20, 19, True),  # exactly 95%
+            (20, 20, False),  # 100%
+            (21, 19, True),  # 90.5%: below the cutoff, dropped by a floored bound
+            (21, 20, False),  # 95.2%
+            (40, 38, True),  # exactly 95%
+            (40, 39, False),  # 97.5%
+        ],
+    )
+    def test_common_term_cutoff_is_more_than_95_percent(self, n_docs, doc_freq, kept):
+        """Only terms in more than 95% of documents are dropped (n_docs >= 20)."""
+        docs = [
+            f"marker unique{i}" if i < doc_freq else f"unique{i}" for i in range(n_docs)
+        ]
+        _matrix, features = build_tfidf_matrix(docs)
+        assert ("marker" in features) is kept
+
+    def test_common_term_cutoff_is_off_for_small_corpora(self):
+        """Below 20 documents no term is dropped for being common."""
+        docs = [f"marker unique{i}" for i in range(19)]
+        _matrix, features = build_tfidf_matrix(docs)
+        assert "marker" in features
+
     def test_empty_documents_raises(self):
         """Empty document list raises ValueError."""
         with pytest.raises(ValueError, match="must not be empty"):
